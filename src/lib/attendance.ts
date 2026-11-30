@@ -1,0 +1,141 @@
+// Daily attendance computation. All business times are Asia/Manila (UTC+8, no DST).
+
+export const MANILA_OFFSET_MIN = 8 * 60;
+const MIN = 60_000;
+
+export interface Shift {
+  start: string; // "HH:MM" local
+  end: string; // "HH:MM" local; if <= start the shift ends the next day
+  breakMinutes: number; // unpaid break inside the shift
+}
+
+export interface AttendanceRules {
+  graceMinutes: number; // late within grace is forgiven (default 15)
+  minOvertimeMinutes: number; // OT shorter than this is ignored (default 30)
+}
+
+export const DEFAULT_RULES: AttendanceRules = { graceMinutes: 15, minOvertimeMinutes: 30 };
+
+export type DayStatus = "present" | "absent" | "incomplete";
+
+export interface DayResult {
+  date: string; // business date YYYY-MM-DD (date the shift starts)
+  status: DayStatus;
+  timeIn: Date | null;
+  timeOut: Date | null;
+  scheduledMinutes: number; // paid minutes in the shift (length - break)
+  regularMinutes: number; // scheduled - late - undertime
+  lateMinutes: number; // 0 when within grace; otherwise counted from shift start
+  undertimeMinutes: number;
+  overtimeClaimableMinutes: number; // after shift end, before approval
+  overtimeApprovedMinutes: number;
+  nightDiffMinutes: number; // regular minutes between 22:00 and 06:00
+  overtimeNightDiffMinutes: number; // approved OT minutes between 22:00 and 06:00
+}
+
+/** Convert a Manila local date + time to a UTC Date. */
+export function manilaTime(date: string, hhmm: string, addDays = 0): Date {
+  const [y, m, d] = date.split("-").map(Number);
+  const [h, mi] = hhmm.split(":").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + addDays, h, mi) - MANILA_OFFSET_MIN * MIN);
+}
+
+/** Manila local date (YYYY-MM-DD) of an instant. */
+export function manilaDate(t: Date): string {
+  return new Date(t.getTime() + MANILA_OFFSET_MIN * MIN).toISOString().slice(0, 10);
+}
+
+export function shiftBounds(date: string, shift: Shift): { start: Date; end: Date } {
+  const start = manilaTime(date, shift.start);
+  let end = manilaTime(date, shift.end);
+  if (end <= start) end = manilaTime(date, shift.end, 1);
+  return { start, end };
+}
+
+/**
+ * Punches that belong to a shift: from 4h before shift start up to 8h after shift end.
+ * Lets overnight shifts and late OT stay on the right business day.
+ */
+export function punchesForShift(date: string, shift: Shift, punches: Date[]): Date[] {
+  const { start, end } = shiftBounds(date, shift);
+  const from = start.getTime() - 4 * 60 * MIN;
+  const to = end.getTime() + 8 * 60 * MIN;
+  return punches.filter((p) => p.getTime() >= from && p.getTime() <= to);
+}
+
+const minutes = (a: Date, b: Date) => Math.floor((b.getTime() - a.getTime()) / MIN);
+
+/** Minutes of [a, b) that fall in the 22:00-06:00 Manila night window. */
+export function nightMinutes(a: Date, b: Date): number {
+  if (b <= a) return 0;
+  let total = 0;
+  const day = manilaDate(a);
+  for (let k = -1; k <= 2; k++) {
+    const ns = manilaTime(day, "22:00", k).getTime();
+    const ne = manilaTime(day, "06:00", k + 1).getTime();
+    const s = Math.max(ns, a.getTime());
+    const e = Math.min(ne, b.getTime());
+    if (e > s) total += Math.floor((e - s) / MIN);
+  }
+  return total;
+}
+
+export function computeDay(
+  date: string,
+  shift: Shift,
+  punches: Date[],
+  rules: AttendanceRules = DEFAULT_RULES,
+  approvedOvertimeMinutes = 0,
+): DayResult {
+  const { start, end } = shiftBounds(date, shift);
+  const scheduledMinutes = minutes(start, end) - shift.breakMinutes;
+  const base: DayResult = {
+    date,
+    status: "absent",
+    timeIn: null,
+    timeOut: null,
+    scheduledMinutes,
+    regularMinutes: 0,
+    lateMinutes: 0,
+    undertimeMinutes: 0,
+    overtimeClaimableMinutes: 0,
+    overtimeApprovedMinutes: 0,
+    nightDiffMinutes: 0,
+    overtimeNightDiffMinutes: 0,
+  };
+  const sorted = punchesForShift(date, shift, punches).sort((x, y) => x.getTime() - y.getTime());
+  if (sorted.length === 0) return base;
+  const timeIn = sorted[0];
+  if (sorted.length === 1) return { ...base, status: "incomplete", timeIn };
+  const timeOut = sorted[sorted.length - 1];
+
+  const lateRaw = Math.max(0, minutes(start, timeIn));
+  const lateMinutes = lateRaw > rules.graceMinutes ? lateRaw : 0;
+  const undertimeMinutes = Math.max(0, minutes(timeOut, end));
+  const regularMinutes = Math.max(0, scheduledMinutes - lateMinutes - undertimeMinutes);
+
+  let overtimeClaimableMinutes = Math.max(0, minutes(end, timeOut));
+  if (overtimeClaimableMinutes < rules.minOvertimeMinutes) overtimeClaimableMinutes = 0;
+  const overtimeApprovedMinutes = Math.min(overtimeClaimableMinutes, Math.max(0, approvedOvertimeMinutes));
+
+  const paidStart = lateMinutes > 0 ? timeIn : start;
+  const paidEnd = timeOut < end ? timeOut : end;
+  // Night diff on the paid span, minus the break if the break is assumed mid-shift (not tracked).
+  const nightDiffMinutes = Math.min(regularMinutes, nightMinutes(paidStart, paidEnd));
+  const otEnd = new Date(end.getTime() + overtimeApprovedMinutes * MIN);
+  const overtimeNightDiffMinutes = nightMinutes(end, otEnd);
+
+  return {
+    ...base,
+    status: "present",
+    timeIn,
+    timeOut,
+    regularMinutes,
+    lateMinutes,
+    undertimeMinutes,
+    overtimeClaimableMinutes,
+    overtimeApprovedMinutes,
+    nightDiffMinutes,
+    overtimeNightDiffMinutes,
+  };
+}

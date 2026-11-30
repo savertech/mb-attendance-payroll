@@ -38,3 +38,9 @@ Not yet built: store and employee admin screens (add/edit via the Supabase table
 - **PINs** are set per employee on the same page (stored hashed).
 - Kiosk and admin entries are tagged (`source = kiosk` / `manual`) so they can be told apart from biometric punches later.
 - Run `supabase/migrations/0002_manual_punches.sql` after `0001`.
+
+## ZKTeco attendance (USB or network)
+- **USB / file import** (`/import`): upload the `attlog.dat` from a device's USB download, or CSV / Excel (.xlsx) exports from ZKTeco software. Several files at once; duplicates are skipped, so re-importing is safe. Unknown device user IDs are reported and linked automatically once you set that employee's device ID (store page → *Manual time entry, PINs and device IDs*).
+- **Network, device pushes** (`/devices`): register the device serial, then set the device's *Cloud Server Setting* (ADMS) to this server. Punches arrive within seconds via `/iclock/cdata` (ZKTeco PUSH protocol). The server must be reachable from the store (deployed online, or a PC on the same network for testing).
+- **Network, LAN pull** (`scripts/zk-pull.mjs`): for devices without Cloud Server. On a PC on the store network run `node scripts/zk-pull.mjs <device-ip>`; it saves an attlog file to upload on `/import`. Untested against real hardware yet.
+- Note: ADMS devices are identified by serial number only (how the protocol works), so only registered serials are accepted.

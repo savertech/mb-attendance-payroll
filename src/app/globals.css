@@ -90,3 +90,5 @@ form.inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6
 .kiosk-result.in { background: var(--good-bg); color: var(--good); }
 .kiosk-result.out { background: var(--chip); }
 .kiosk-result.err { background: var(--bad-bg); color: var(--bad); }
+.import-err { border-color: var(--bad); }
+code { background: var(--chip); padding: 1px 5px; border-radius: 4px; font-size: 13px; }

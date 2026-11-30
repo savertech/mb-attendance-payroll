@@ -25,6 +25,23 @@ async function setPin(formData: FormData) {
   redirect(`/stores/${storeId}/manual?msg=PIN+saved`);
 }
 
+async function setDeviceId(formData: FormData) {
+  "use server";
+  await admin();
+  const storeId = String(formData.get("store_id"));
+  const employeeId = String(formData.get("employee_id"));
+  const deviceId = String(formData.get("device_user_id") ?? "").trim() || null;
+  if (deviceId && !/^[A-Za-z0-9_-]{1,24}$/.test(deviceId)) redirect(`/stores/${storeId}/manual?msg=Device+ID+can+only+have+letters+and+numbers`);
+  const [clash] = deviceId
+    ? await sql<{ name: string }[]>`select first_name || ' ' || last_name as name from employees where device_user_id = ${deviceId} and id <> ${employeeId}`
+    : [];
+  if (clash) redirect(`/stores/${storeId}/manual?msg=${encodeURIComponent(`Device ID ${deviceId} is already used by ${clash.name}`)}`);
+  await sql`update employees set device_user_id = ${deviceId} where id = ${employeeId}`;
+  // Attach punches that arrived before this ID was linked.
+  if (deviceId) await sql`update punches set employee_id = ${employeeId} where device_user_id = ${deviceId} and employee_id is null`;
+  redirect(`/stores/${storeId}/manual?msg=Device+ID+saved`);
+}
+
 async function addPunch(formData: FormData) {
   "use server";
   const user = await admin();
@@ -54,8 +71,8 @@ export default async function Manual({ params, searchParams }: { params: Promise
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const [store] = await sql<{ id: string; name: string }[]>`select id, name from stores where id = ${id}`;
   if (!store) notFound();
-  const emps = await sql<{ id: string; employee_no: string; name: string; has_pin: boolean }[]>`
-    select id, employee_no, first_name || ' ' || last_name as name, pin_hash is not null as has_pin
+  const emps = await sql<{ id: string; employee_no: string; name: string; has_pin: boolean; device_user_id: string | null }[]>`
+    select id, employee_no, first_name || ' ' || last_name as name, pin_hash is not null as has_pin, device_user_id
     from employees where store_id = ${id} and active order by last_name, first_name`;
   const recent = await sql<{ name: string; punched_at: Date; source: string; note: string | null }[]>`
     select e.first_name || ' ' || e.last_name as name, p.punched_at, p.source, p.note
@@ -67,7 +84,7 @@ export default async function Manual({ params, searchParams }: { params: Promise
   return (
     <>
       <Link href={`/stores/${id}`} className="muted">← {store.name}</Link>
-      <div className="head"><h1>Manual time entry</h1><span className="muted">{store.name}</span></div>
+      <div className="head"><h1>Manual time entry, PINs and device IDs</h1><span className="muted">{store.name}</span></div>
       {msg && <p className="notice">{msg}</p>}
 
       <section className="card stack">
@@ -90,14 +107,22 @@ export default async function Manual({ params, searchParams }: { params: Promise
         </form>
       </section>
 
-      <h2>Employee PINs</h2>
+      <h2>Employee PINs and device IDs</h2>
+      <p className="muted">The device ID is the user number the employee is enrolled under on the ZKTeco device.</p>
       <div className="table-wrap">
         <table>
-          <thead><tr><th>Employee</th><th>ID</th><th>PIN</th><th>Set new PIN</th></tr></thead>
+          <thead><tr><th>Employee</th><th>ID</th><th>Device ID</th><th>PIN</th><th>Set new PIN</th></tr></thead>
           <tbody>
             {emps.map((e) => (
               <tr key={e.id}>
                 <td>{e.name}</td><td>{e.employee_no}</td>
+                <td>
+                  <form action={setDeviceId} className="inline">
+                    <input type="hidden" name="store_id" value={id} /><input type="hidden" name="employee_id" value={e.id} />
+                    <input name="device_user_id" defaultValue={e.device_user_id ?? ""} className="small" aria-label={`Device ID for ${e.name}`} />
+                    <button type="submit" className="secondary">Save</button>
+                  </form>
+                </td>
                 <td>{e.has_pin ? <span className="chip p-approved">Set</span> : <span className="chip p-draft">Not set</span>}</td>
                 <td>
                   <form action={setPin} className="inline">

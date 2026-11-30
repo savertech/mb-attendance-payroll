@@ -31,3 +31,10 @@ Multi-store attendance and payroll for Philippine stores. Stack: Next.js + Supab
 - `/cash-advances`: add advances with a per-cutoff installment.
 
 Not yet built: store and employee admin screens (add/edit via the Supabase table editor for now), per-store manager logins, holiday editor, exports for SSS/PhilHealth/Pag-IBIG reports.
+
+## Manual log-in (until biometric devices arrive)
+- **Store time clock** (`/kiosk`): on each store's phone or tablet, an admin signs in, opens the store page → *Manual time entry, PINs and time clock* → *Use this device as the store time clock*, then signs out. Staff clock in and out with their employee ID and a 4–6 digit PIN. Five wrong PINs lock that employee for 10 minutes; a second tap within 2 minutes is ignored.
+- **Admin time entry**: add a forgotten clock-in/out with a required reason; the entry records who added it.
+- **PINs** are set per employee on the same page (stored hashed).
+- Kiosk and admin entries are tagged (`source = kiosk` / `manual`) so they can be told apart from biometric punches later.
+- Run `supabase/migrations/0002_manual_punches.sql` after `0001`.

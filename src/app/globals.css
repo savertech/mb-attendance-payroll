@@ -77,3 +77,16 @@ form.inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6
   body { background: #fff; color: #000; }
   .payslip { border: 0; padding: 0; max-width: none; }
 }
+.card.stack { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.card.stack h2 { margin: 0; }
+.card.stack p { margin: 0; }
+.notice { background: var(--chip); padding: 8px 12px; border-radius: 8px; }
+.kiosk { max-width: 420px; margin: 24px auto; text-align: center; display: flex; flex-direction: column; gap: 6px; }
+.kiosk .clock { font-size: 48px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kiosk-form { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; text-align: left; }
+.kiosk-form input { font-size: 22px; padding: 10px 12px; color: var(--text); }
+.kiosk-form button { font-size: 20px; padding: 14px; }
+.kiosk-result { margin-top: 12px; padding: 14px; border-radius: 10px; font-size: 18px; }
+.kiosk-result.in { background: var(--good-bg); color: var(--good); }
+.kiosk-result.out { background: var(--chip); }
+.kiosk-result.err { background: var(--bad-bg); color: var(--bad); }

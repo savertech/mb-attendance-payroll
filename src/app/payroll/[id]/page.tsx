@@ -1,0 +1,118 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { sql } from "@/lib/db";
+import { finalizePayroll, getPeriod, runPayroll } from "@/lib/payroll-run";
+import { peso } from "../../format";
+
+export const dynamic = "force-dynamic";
+
+async function run(formData: FormData) {
+  "use server";
+  const id = String(formData.get("id"));
+  await runPayroll(id);
+  revalidatePath(`/payroll/${id}`);
+}
+
+async function finalize(formData: FormData) {
+  "use server";
+  const id = String(formData.get("id"));
+  await finalizePayroll(id);
+  redirect(`/payroll/${id}`);
+}
+
+interface Item {
+  employee_id: string; name: string; employee_no: string; store: string; days_present: string; late_minutes: number;
+  overtime_hours: string; gross_pay: string; sss_ee: string; philhealth_ee: string; pagibig_ee: string;
+  withholding_tax: string; cash_advance_total: string; other_deductions_total: string; net_pay: string;
+  details: { warnings?: string[] };
+}
+
+export default async function PeriodPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ store?: string }> }) {
+  const { id } = await params;
+  const { store } = await searchParams;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const period = await getPeriod(id);
+  if (!period) notFound();
+  const stores = await sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`;
+  const items = await sql<Item[]>`
+    select i.employee_id, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store,
+           i.days_present::text, i.late_minutes, i.overtime_hours::text, i.gross_pay::text, i.sss_ee::text, i.philhealth_ee::text,
+           i.pagibig_ee::text, i.withholding_tax::text, i.cash_advance_total::text, i.other_deductions_total::text, i.net_pay::text, i.details
+    from payroll_items i join employees e on e.id = i.employee_id join stores s on s.id = i.store_id
+    where i.period_id = ${id} ${store ? sql`and i.store_id = ${store}` : sql``}
+    order by s.name, e.last_name, e.first_name`;
+  const sum = (k: keyof Item) => items.reduce((a, i) => a + Number(i[k]), 0);
+  const warnings = items.flatMap((i) => (i.details.warnings ?? []).map((w) => `${i.name}: ${w}`));
+  const draft = period.status === "draft";
+
+  return (
+    <>
+      <Link href="/payroll" className="muted">← Payroll</Link>
+      <div className="head">
+        <h1>{period.period_start} to {period.period_end}</h1>
+        <span className={`chip p-${period.status}`}>{period.status}</span>
+      </div>
+      <div className="toolbar">
+        {draft && (
+          <form action={run}><input type="hidden" name="id" value={id} /><button type="submit">{items.length ? "Recompute payroll" : "Compute payroll"}</button></form>
+        )}
+        {draft && items.length > 0 && (
+          <form action={finalize}><input type="hidden" name="id" value={id} /><button type="submit" className="secondary">Finalize (locks period, applies cash advances)</button></form>
+        )}
+        <form className="inline">
+          <select name="store" defaultValue={store ?? ""}>
+            <option value="">All stores</option>
+            {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          <button type="submit" className="secondary">Filter</button>
+        </form>
+      </div>
+
+      {items.length > 0 && (
+        <section className="kpis">
+          <div className="kpi"><span>Employees</span><b>{items.length}</b></div>
+          <div className="kpi"><span>Gross pay</span><b>{peso(sum("gross_pay"))}</b></div>
+          <div className="kpi"><span>Gov&apos;t deductions</span><b>{peso(sum("sss_ee") + sum("philhealth_ee") + sum("pagibig_ee"))}</b></div>
+          <div className="kpi"><span>Cash advances</span><b>{peso(sum("cash_advance_total"))}</b></div>
+          <div className="kpi"><span>Net pay</span><b>{peso(sum("net_pay"))}</b></div>
+        </section>
+      )}
+
+      {warnings.length > 0 && (
+        <details className="warnbox"><summary>{warnings.length} item(s) need attention</summary><ul>{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></details>
+      )}
+
+      <div className="table-wrap">
+        <table>
+          <thead><tr>
+            <th>Employee</th><th>Store</th><th className="num">Days</th><th className="num">Late (min)</th><th className="num">OT (h)</th>
+            <th className="num">Gross</th><th className="num">SSS</th><th className="num">PhilHealth</th><th className="num">Pag-IBIG</th>
+            <th className="num">Tax</th><th className="num">Cash adv.</th><th className="num">Other</th><th className="num">Net</th><th></th>
+          </tr></thead>
+          <tbody>
+            {items.length === 0 && <tr><td colSpan={14} className="muted">Not computed yet. Press Compute payroll.</td></tr>}
+            {items.map((i) => (
+              <tr key={i.employee_id}>
+                <td>{i.name}<div className="muted">{i.employee_no}</div></td>
+                <td>{i.store}</td>
+                <td className="num">{Number(i.days_present)}</td>
+                <td className="num">{i.late_minutes || "—"}</td>
+                <td className="num">{Number(i.overtime_hours) || "—"}</td>
+                <td className="num">{peso(Number(i.gross_pay))}</td>
+                <td className="num">{peso(Number(i.sss_ee))}</td>
+                <td className="num">{peso(Number(i.philhealth_ee))}</td>
+                <td className="num">{peso(Number(i.pagibig_ee))}</td>
+                <td className="num">{peso(Number(i.withholding_tax))}</td>
+                <td className="num">{peso(Number(i.cash_advance_total))}</td>
+                <td className="num">{peso(Number(i.other_deductions_total))}</td>
+                <td className="num"><b>{peso(Number(i.net_pay))}</b></td>
+                <td><Link className="link" href={`/payroll/${id}/payslip/${i.employee_id}`}>Payslip</Link></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}

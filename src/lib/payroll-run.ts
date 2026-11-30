@@ -1,0 +1,158 @@
+// Builds attendance and payroll for one period from the database.
+import type { TransactionSql } from "postgres";
+import { sql } from "./db";
+import { computeDay, type Shift } from "./attendance";
+import { computePayroll, type DayType, type PayDay } from "./payroll";
+import { datesBetween, dayOfWeek } from "./periods";
+
+const hhmm = (t: string) => t.slice(0, 5);
+
+interface PeriodRow {
+  id: string;
+  period_start: string;
+  period_end: string;
+  cutoff: 1 | 2;
+  status: string;
+}
+
+export async function getPeriod(id: string) {
+  const [p] = await sql<PeriodRow[]>`
+    select id, period_start::text, period_end::text, cutoff, status from payroll_periods where id = ${id}`;
+  return p;
+}
+
+/** (Re)compute attendance_days and payroll_items for a draft period. */
+export async function runPayroll(periodId: string): Promise<{ employees: number; warnings: number }> {
+  const period = await getPeriod(periodId);
+  if (!period) throw new Error("Period not found");
+  if (period.status !== "draft") throw new Error("Only draft periods can be recomputed");
+  const dates = datesBetween(period.period_start, period.period_end);
+  const from = new Date(`${period.period_start}T00:00:00+08:00`).getTime() - 12 * 3600_000;
+  const to = new Date(`${period.period_end}T23:59:59+08:00`).getTime() + 36 * 3600_000;
+
+  const emps = await sql<{
+    id: string; store_id: string; rest_days: number[]; rate_type: "hourly" | "daily"; rate: string;
+    hours_per_day: string; minimum_wage_earner: boolean; start_time: string | null; end_time: string | null;
+    break_minutes: number | null; grace_minutes: number; min_overtime_minutes: number;
+  }[]>`
+    select e.id, e.store_id, e.rest_days, e.rate_type, e.rate::text, e.hours_per_day::text, e.minimum_wage_earner,
+           s.start_time::text, s.end_time::text, s.break_minutes, st.grace_minutes, st.min_overtime_minutes
+    from employees e join stores st on st.id = e.store_id left join shifts s on s.id = e.shift_id
+    where e.active`;
+  const ids = emps.map((e) => e.id);
+  if (ids.length === 0) return { employees: 0, warnings: 0 };
+
+  const [punches, overrides, ot, holidays, advances, deductions] = await Promise.all([
+    sql<{ employee_id: string; punched_at: Date }[]>`
+      select employee_id, punched_at from punches
+      where employee_id = any(${ids}::uuid[]) and punched_at between ${new Date(from)} and ${new Date(to)}`,
+    sql<{ employee_id: string; work_date: string; start_time: string | null; end_time: string | null; break_minutes: number | null }[]>`
+      select o.employee_id, o.work_date::text, s.start_time::text, s.end_time::text, s.break_minutes
+      from schedule_overrides o left join shifts s on s.id = o.shift_id
+      where o.work_date between ${period.period_start} and ${period.period_end}`,
+    sql<{ employee_id: string; work_date: string; minutes: number }[]>`
+      select employee_id, work_date::text, minutes from overtime_requests
+      where status = 'approved' and work_date between ${period.period_start} and ${period.period_end}`,
+    sql<{ holiday_date: string; kind: DayType; store_id: string | null }[]>`
+      select holiday_date::text, kind, store_id from holidays
+      where holiday_date between ${period.period_start} and ${period.period_end}`,
+    sql<{ id: string; employee_id: string; balance: string; installment: string }[]>`
+      select id, employee_id, balance::text, installment::text from cash_advances
+      where status = 'active' and balance > 0 order by granted_on`,
+    sql<{ employee_id: string; name: string; amount: string }[]>`
+      select d.employee_id, t.name, d.amount::text from employee_deductions d join deduction_types t on t.id = d.deduction_type_id
+      where d.active and (d.recurring or d.period_id = ${periodId})`,
+  ]);
+
+  let warnings = 0;
+  await sql.begin(async (tx) => {
+    await tx`delete from payroll_items where period_id = ${periodId}`;
+    for (const e of emps) {
+      const days: PayDay[] = [];
+      const myPunches = punches.filter((p) => p.employee_id === e.id).map((p) => new Date(p.punched_at));
+      for (const date of dates) {
+        const ov = overrides.find((o) => o.employee_id === e.id && o.work_date === date);
+        const shiftSrc = ov ?? e;
+        const off = ov ? ov.start_time === null : e.rest_days.includes(dayOfWeek(date));
+        if (!shiftSrc.start_time || !shiftSrc.end_time) {
+          // Day off with no shift: count only if they actually worked (uses the regular shift if any).
+          if (!e.start_time || !e.end_time) continue;
+        }
+        const shift: Shift = {
+          start: hhmm((shiftSrc.start_time ?? e.start_time)!),
+          end: hhmm((shiftSrc.end_time ?? e.end_time)!),
+          breakMinutes: shiftSrc.break_minutes ?? e.break_minutes ?? 60,
+        };
+        const approved = ot.filter((o) => o.employee_id === e.id && o.work_date === date).reduce((a, o) => a + o.minutes, 0);
+        const result = computeDay(date, shift, myPunches, { graceMinutes: e.grace_minutes, minOvertimeMinutes: e.min_overtime_minutes }, approved);
+        const hol = holidays.find((h) => h.holiday_date === date && (!h.store_id || h.store_id === e.store_id));
+        const dayType: DayType = hol?.kind ?? "regular";
+        if (off && result.status === "absent" && dayType === "regular") {
+          await upsertDay(tx, e.id, e.store_id, { ...result, status: "day_off" as never });
+          continue;
+        }
+        // A worked day off is paid at rest-day rates; late/undertime don't apply.
+        const r = off && result.status === "present" ? { ...result, lateMinutes: 0, undertimeMinutes: 0, regularMinutes: result.scheduledMinutes } : result;
+        await upsertDay(tx, e.id, e.store_id, r);
+        days.push({ result: r, dayType, restDay: off });
+      }
+      const pay = computePayroll(
+        { rateType: e.rate_type, rate: Number(e.rate), hoursPerDay: Number(e.hours_per_day), minimumWageEarner: e.minimum_wage_earner },
+        days,
+        { contributionSchedule: "split", cutoff: period.cutoff },
+        advances.filter((a) => a.employee_id === e.id).map((a) => ({ id: a.id, balance: Number(a.balance), installment: Number(a.installment) })),
+        deductions.filter((d) => d.employee_id === e.id).map((d) => ({ label: d.name, amount: Number(d.amount) })),
+      );
+      warnings += pay.warnings.length;
+      const ca = pay.cashAdvanceDeductions.reduce((a, c) => a + c.amount, 0);
+      const other = pay.otherDeductions.reduce((a, c) => a + c.amount, 0);
+      await tx`
+        insert into payroll_items (period_id, employee_id, store_id, days_present, regular_hours, late_minutes, undertime_minutes,
+          overtime_hours, basic_pay, late_undertime_deduction, premium_pay, holiday_pay, overtime_pay, night_diff_pay, gross_pay,
+          sss_ee, sss_er, philhealth_ee, philhealth_er, pagibig_ee, pagibig_er, withholding_tax, cash_advance_total,
+          other_deductions_total, total_deductions, net_pay, details)
+        values (${periodId}, ${e.id}, ${e.store_id}, ${pay.daysPresent}, ${pay.regularHours}, ${pay.lateMinutes}, ${pay.undertimeMinutes},
+          ${pay.overtimeHours}, ${pay.basicPay}, ${pay.lateUndertimeDeduction}, ${pay.premiumPay}, ${pay.holidayPay}, ${pay.overtimePay},
+          ${pay.nightDiffPay}, ${pay.grossPay}, ${pay.sss.employee}, ${pay.sss.employer}, ${pay.philhealth.employee}, ${pay.philhealth.employer},
+          ${pay.pagibig.employee}, ${pay.pagibig.employer}, ${pay.withholdingTax}, ${ca}, ${other}, ${pay.totalDeductions}, ${pay.netPay},
+          ${tx.json({ cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings } as never)})`;
+    }
+  });
+  return { employees: emps.length, warnings };
+}
+
+type Tx = TransactionSql<Record<string, never>>;
+
+async function upsertDay(tx: Tx, employeeId: string, storeId: string, d: ReturnType<typeof computeDay>) {
+  await tx`
+    insert into attendance_days (employee_id, work_date, store_id, status, time_in, time_out, scheduled_minutes, regular_minutes,
+      late_minutes, undertime_minutes, overtime_claimable_minutes, overtime_approved_minutes, night_diff_minutes,
+      overtime_night_diff_minutes, computed_at)
+    values (${employeeId}, ${d.date}, ${storeId}, ${d.status}, ${d.timeIn}, ${d.timeOut}, ${d.scheduledMinutes}, ${d.regularMinutes},
+      ${d.lateMinutes}, ${d.undertimeMinutes}, ${d.overtimeClaimableMinutes}, ${d.overtimeApprovedMinutes}, ${d.nightDiffMinutes},
+      ${d.overtimeNightDiffMinutes}, now())
+    on conflict (employee_id, work_date) do update set
+      store_id = excluded.store_id, status = excluded.status, time_in = excluded.time_in, time_out = excluded.time_out,
+      scheduled_minutes = excluded.scheduled_minutes, regular_minutes = excluded.regular_minutes, late_minutes = excluded.late_minutes,
+      undertime_minutes = excluded.undertime_minutes, overtime_claimable_minutes = excluded.overtime_claimable_minutes,
+      overtime_approved_minutes = excluded.overtime_approved_minutes, night_diff_minutes = excluded.night_diff_minutes,
+      overtime_night_diff_minutes = excluded.overtime_night_diff_minutes, computed_at = now()`;
+}
+
+/** Lock a period and apply cash advance installments to balances. */
+export async function finalizePayroll(periodId: string) {
+  await sql.begin(async (tx) => {
+    const [p] = await tx<{ status: string }[]>`select status from payroll_periods where id = ${periodId} for update`;
+    if (!p || p.status !== "draft") throw new Error("Only draft periods can be finalized");
+    const items = await tx<{ id: string; details: { cashAdvances?: { id: string; amount: number }[] } }[]>`
+      select id, details from payroll_items where period_id = ${periodId}`;
+    for (const it of items) {
+      for (const ca of it.details.cashAdvances ?? []) {
+        await tx`insert into cash_advance_payments (cash_advance_id, payroll_item_id, amount) values (${ca.id}, ${it.id}, ${ca.amount})`;
+        await tx`update cash_advances set balance = greatest(0, balance - ${ca.amount}),
+                   status = case when balance - ${ca.amount} <= 0 then 'paid' else status end where id = ${ca.id}`;
+      }
+    }
+    await tx`update payroll_periods set status = 'finalized' where id = ${periodId}`;
+  });
+}

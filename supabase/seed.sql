@@ -26,20 +26,21 @@ select 'E' || lpad(n::text, 4, '0'), (1000 + n)::text, fn, ln,
        case when n % 5 = 0 then 81 else 645 end
 from names;
 
--- Punches for today: most on time, some late, some absent, some already clocked out.
-with today as (select (now() at time zone 'Asia/Manila')::date as d),
+-- Punches for the last 14 days and today: most on time, some late, some absent, a few with overtime.
+with days as (select ((now() at time zone 'Asia/Manila')::date - k) as d, k from generate_series(0, 14) k),
 emp as (
   select e.id, e.device_user_id, e.store_id, e.rest_days, s.start_time, s.end_time,
          row_number() over (order by e.employee_no) as n
   from employees e join shifts s on s.id = e.shift_id
 ),
 plan as (
-  select emp.*, today.d,
-         ((today.d + emp.start_time) at time zone 'Asia/Manila')
-           + make_interval(mins => (case when n % 9 = 0 then 25 + n % 20 else -(n % 12) end)::int) as t_in,
-         ((today.d + emp.end_time) at time zone 'Asia/Manila') + make_interval(mins => (n % 15)::int) as t_out
-  from emp, today
-  where not (extract(dow from today.d)::int = any(emp.rest_days)) and n % 13 <> 0
+  select emp.*, days.d,
+         ((days.d + emp.start_time) at time zone 'Asia/Manila')
+           + make_interval(mins => (case when (n + k) % 9 = 0 then 25 + (n + k) % 20 else -((n + k) % 12) end)::int) as t_in,
+         ((days.d + emp.end_time) at time zone 'Asia/Manila')
+           + make_interval(mins => (case when (n + k) % 11 = 0 then 90 else (n + k) % 15 end)::int) as t_out
+  from emp, days
+  where not (extract(dow from days.d)::int = any(emp.rest_days)) and (n + k * 3) % 13 <> 0
 )
 insert into punches (device_id, employee_id, device_user_id, punched_at, method)
 select d.id, p.id, p.device_user_id, x.t, 'face'
@@ -47,3 +48,21 @@ from plan p
 join devices d on d.store_id = p.store_id
 cross join lateral (values (p.t_in), (p.t_out)) x(t)
 where x.t <= now();
+
+-- National holidays (verify each year against the official proclamation).
+insert into holidays (holiday_date, name, kind) values
+  ('2026-11-30', 'Bonifacio Day', 'regular_holiday'),
+  ('2026-12-08', 'Feast of the Immaculate Conception', 'special'),
+  ('2026-12-24', 'Christmas Eve', 'special'),
+  ('2026-12-25', 'Christmas Day', 'regular_holiday'),
+  ('2026-12-30', 'Rizal Day', 'regular_holiday'),
+  ('2026-12-31', 'Last Day of the Year', 'special');
+
+insert into deduction_types (name) values ('Uniform'), ('Cash shortage'), ('Breakage'), ('Company loan');
+
+-- A few demo cash advances and deductions.
+insert into cash_advances (employee_id, granted_on, amount, installment, balance, note)
+select id, (now() at time zone 'Asia/Manila')::date - 20, 3000, 1000, 3000, 'Demo advance'
+from employees where employee_no in ('E0002', 'E0010', 'E0025');
+insert into employee_deductions (employee_id, deduction_type_id, amount, recurring)
+select e.id, t.id, 150, true from employees e, deduction_types t where e.employee_no in ('E0003', 'E0004') and t.name = 'Uniform';

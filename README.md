@@ -10,3 +10,16 @@ Multi-store attendance and payroll for Philippine stores. Stack: Next.js + Supab
 
 ## Run tests
     npm install && npm test
+
+## Status: Phase 2 (dashboard)
+- `/` all stores: on duty now, clocked out, late today, not in yet, absent, plus a late/absent list. Refreshes every minute.
+- `/stores/[id]`: each employee's live status, shift, time in/out, late minutes.
+- `POST /api/punches`: device-agnostic intake (see the comment in `src/app/api/punches/route.ts`). Idempotent, so devices can resend after going offline.
+- Screenshots in `docs/`.
+
+## Run locally
+1. Create a Supabase project (free tier is enough for 15 stores / 80 staff), then run `supabase/migrations/0001_init.sql` in its SQL editor. Optionally run `supabase/seed.sql` for demo data.
+2. Copy `.env.example` to `.env.local` and set `DATABASE_URL`.
+3. `npm install && npm run dev`, open http://localhost:3000.
+
+Not yet built: login (the dashboard is open to anyone with the URL until auth lands), employee/store admin screens, payroll screens and payslips.

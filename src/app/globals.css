@@ -53,7 +53,7 @@ input, select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px
 input.small { width: 110px; }
 label { display: inline-flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 16px; }
-form.inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+form.inline, span.inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .p-draft { background: var(--warn-bg); color: var(--warn); }
 .p-finalized, .p-approved, .p-paid { background: var(--good-bg); color: var(--good); }
 .p-rejected, .p-cancelled { background: var(--bad-bg); color: var(--bad); }
@@ -152,3 +152,10 @@ button.danger { background: var(--danger-fill); border-color: var(--danger-fill)
 .days-detail th, .days-detail td { padding: 4px 8px; }
 .report tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
 @media print { .report details { display: block; } .report details > summary { list-style: none; } }
+
+/* Overtime approvals: row checkboxes and bulk bar */
+th.check, td.check { width: 36px; padding-right: 0; }
+td.check input, th.check input { width: 18px; height: 18px; margin: 0; cursor: pointer; accent-color: var(--accent, #58a6ff); }
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+.bulk-bar .muted { margin-right: auto; }
+.bulk-bar button:disabled { opacity: .45; cursor: not-allowed; }

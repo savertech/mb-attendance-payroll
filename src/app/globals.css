@@ -166,3 +166,21 @@ td.check input, th.check input { width: 18px; height: 18px; margin: 0; cursor: p
 button.small-btn { padding: 4px 12px; font-size: 13px; }
 .device-confirm { justify-content: flex-end; }
 .device-confirm span { font-size: 13px; }
+.payslip .remarks { font-size: 12px; color: var(--muted); }
+
+/* Payroll > Deductions */
+.deduction-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 12px; align-items: end; }
+.deduction-form label { display: flex; flex-direction: column; gap: 4px; }
+.deduction-form .wide { grid-column: 1 / -1; }
+.deduction-form .check-label { flex-direction: row; align-items: center; gap: 8px; grid-column: 1 / -1; }
+.deduction-form .check-label input { width: 18px; height: 18px; }
+table.deductions tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
+table.deductions tr.inactive td { opacity: .6; }
+.remarks-cell { max-width: 320px; white-space: normal; }
+.small-note { font-size: 12px; }
+td.actions { text-align: right; white-space: nowrap; }
+details.row-edit summary { cursor: pointer; color: var(--accent); list-style: none; }
+details.row-edit summary::-webkit-details-marker { display: none; }
+details.row-edit[open] { text-align: left; white-space: normal; min-width: 220px; }
+details.row-edit form { margin-top: 8px; }
+details.row-edit label { display: flex; flex-direction: column; gap: 4px; }

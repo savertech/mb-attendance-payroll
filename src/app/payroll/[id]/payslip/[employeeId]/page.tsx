@@ -22,7 +22,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
     join payroll_periods p on p.id = i.period_id
     where i.period_id = ${id} and i.employee_id = ${employeeId}`;
   if (!i) notFound();
-  const details = i.details as unknown as { otherDeductions?: { label: string; amount: number }[] };
+  const details = i.details as unknown as { otherDeductions?: { label: string; amount: number; remarks?: string }[] };
   const n = (k: string) => Number(i[k]);
   const line = (label: string, v: number, neg = false) =>
     v ? <tr key={label}><td>{label}</td><td className="num">{neg ? `(${peso(v)})` : peso(v)}</td></tr> : null;
@@ -70,7 +70,12 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
               {line("Pag-IBIG", n("pagibig_ee"))}
               {line("Withholding tax", n("withholding_tax"))}
               {line("Cash advance", n("cash_advance_total"))}
-              {(details.otherDeductions ?? []).map((d) => line(d.label, d.amount))}
+              {(details.otherDeductions ?? []).map((d, k) => (
+                <tr key={`other-${k}`}>
+                  <td>{d.label}{d.remarks && <div className="remarks">{d.remarks}</div>}</td>
+                  <td className="num">{peso(d.amount)}</td>
+                </tr>
+              ))}
             </tbody>
             <tfoot><tr><td>Total deductions</td><td className="num">{peso(n("total_deductions"))}</td></tr></tfoot>
           </table>

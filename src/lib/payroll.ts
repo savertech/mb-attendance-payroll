@@ -28,6 +28,7 @@ export interface CashAdvance {
 export interface OtherDeduction {
   label: string;
   amount: number;
+  remarks?: string; // shown on the payslip
 }
 
 export interface PayrollOptions {

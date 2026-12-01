@@ -59,9 +59,13 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
     sql<{ id: string; employee_id: string; balance: string; installment: string }[]>`
       select id, employee_id, balance::text, installment::text from cash_advances
       where status = 'active' and balance > 0 order by granted_on`,
-    sql<{ employee_id: string; name: string; amount: string }[]>`
-      select d.employee_id, t.name, d.amount::text from employee_deductions d join deduction_types t on t.id = d.deduction_type_id
-      where d.active and (d.recurring or d.period_id = ${periodId})`,
+    // Other deductions: one-offs for this cutoff, plus recurring ones that have started by this cutoff.
+    sql<{ employee_id: string; name: string; amount: string; remarks: string | null }[]>`
+      select d.employee_id, t.name, d.amount::text, d.remarks from employee_deductions d join deduction_types t on t.id = d.deduction_type_id
+      where d.active and (
+        (d.recurring and (d.cutoff_start is null or d.cutoff_start <= ${period.period_start}::date))
+        or (not d.recurring and (d.cutoff_start = ${period.period_start}::date or d.period_id = ${periodId})))
+      order by d.created_at`,
   ]);
 
   let warnings = 0;
@@ -101,7 +105,7 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
         days,
         { contributionSchedule: "split", cutoff: period.cutoff },
         advances.filter((a) => a.employee_id === e.id).map((a) => ({ id: a.id, balance: Number(a.balance), installment: Number(a.installment) })),
-        deductions.filter((d) => d.employee_id === e.id).map((d) => ({ label: d.name, amount: Number(d.amount) })),
+        deductions.filter((d) => d.employee_id === e.id).map((d) => ({ label: d.name, amount: Number(d.amount), ...(d.remarks ? { remarks: d.remarks } : {}) })),
       );
       warnings += pay.warnings.length;
       const ca = pay.cashAdvanceDeductions.reduce((a, c) => a + c.amount, 0);

@@ -92,3 +92,7 @@ form.inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6
 .kiosk-result.err { background: var(--bad-bg); color: var(--bad); }
 .import-err { border-color: var(--bad); }
 code { background: var(--chip); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+.logout { display: flex; align-items: center; gap: 12px; }
+.narrow { max-width: 420px; }
+.notice.error { background: var(--bad-bg); }
+tr.inactive td { opacity: .6; }

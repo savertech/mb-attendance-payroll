@@ -1,8 +1,7 @@
 "use server";
-import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import ExcelJS from "exceljs";
-import { SESSION_COOKIE, verifySession } from "@/lib/session";
+import { currentAccount } from "@/lib/accounts";
 import { cellToString, parseByName, parseTable, type ParseResult } from "@/lib/zk-import";
 import { insertPunches } from "@/lib/punch-store";
 
@@ -50,7 +49,8 @@ async function parseFile(name: string, buf: Buffer): Promise<ParseResult> {
 }
 
 export async function importAction(_prev: FileOutcome[] | null, formData: FormData): Promise<FileOutcome[]> {
-  const user = await verifySession((await cookies()).get(SESSION_COOKIE)?.value).catch(() => null);
+  const account = await currentAccount();
+  const user = account?.username;
   if (!user) return [{ file: "", error: "Your session expired. Sign in again." }];
   const files = formData.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
   if (files.length === 0) return [{ file: "", error: "Choose at least one file." }];

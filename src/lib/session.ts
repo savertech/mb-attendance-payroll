@@ -1,5 +1,6 @@
-// Minimal admin session: an HMAC-signed cookie. Works in middleware (edge) and server actions.
-// Replace with Supabase Auth + per-store manager roles when more users need access.
+// Signed session cookie: "<accountId>.<sessionVersion>.<expiry>.<hmac>".
+// The account and version are checked against the database on every request (see middleware.ts),
+// so changing a password or deactivating an account signs out its other sessions.
 
 export const SESSION_COOKIE = "mb_session";
 const TTL_SECONDS = 12 * 3600;
@@ -14,26 +15,40 @@ async function hmac(data: string): Promise<string> {
   return Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export async function createSession(user = "admin"): Promise<{ value: string; maxAge: number }> {
+export async function createSession(accountId: string, version: number): Promise<{ value: string; maxAge: number }> {
   const exp = Math.floor(Date.now() / 1000) + TTL_SECONDS;
-  const payload = `${user}.${exp}`;
+  const payload = `${accountId}.${version}.${exp}`;
   return { value: `${payload}.${await hmac(payload)}`, maxAge: TTL_SECONDS };
 }
 
-export async function verifySession(value: string | undefined): Promise<string | null> {
+export interface SessionClaims {
+  accountId: string;
+  version: number;
+}
+
+/** Checks the signature and expiry only. Use getAccount() in src/lib/accounts.ts for the full check. */
+export async function verifySession(value: string | undefined): Promise<SessionClaims | null> {
   if (!value) return null;
   const parts = value.split(".");
-  if (parts.length !== 3) return null;
-  const [user, exp, sig] = parts;
+  if (parts.length !== 4) return null;
+  const [accountId, version, exp, sig] = parts;
   if (Number(exp) < Date.now() / 1000) return null;
-  const expected = await hmac(`${user}.${exp}`);
+  const expected = await hmac(`${accountId}.${version}.${exp}`);
   if (expected.length !== sig.length) return null;
   let diff = 0;
   for (let i = 0; i < sig.length; i++) diff |= sig.charCodeAt(i) ^ expected.charCodeAt(i);
-  return diff === 0 ? user : null;
+  return diff === 0 ? { accountId, version: Number(version) } : null;
 }
 
-/** Constant-time string compare for the admin password. */
+export const cookieOptions = (maxAge: number) => ({
+  httpOnly: true,
+  sameSite: "lax" as const,
+  secure: process.env.NODE_ENV === "production" && process.env.INSECURE_COOKIES !== "1",
+  maxAge,
+  path: "/",
+});
+
+/** Constant-time string compare. */
 export function safeEqual(a: string, b: string): boolean {
   const x = enc.encode(a), y = enc.encode(b);
   let diff = x.length ^ y.length;

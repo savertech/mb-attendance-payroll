@@ -1,13 +1,12 @@
 import "./globals.css";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { cookies } from "next/headers";
-import { SESSION_COOKIE, verifySession } from "@/lib/session";
+import { currentAccount } from "@/lib/accounts";
 
 export const metadata = { title: "MB Attendance", description: "Multi-store attendance and payroll" };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const user = await verifySession((await cookies()).get(SESSION_COOKIE)?.value).catch(() => null);
+  const user = await currentAccount().catch(() => null);
   return (
     <html lang="en">
       <body>
@@ -21,8 +20,12 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <Link href="/cash-advances">Cash advances</Link>
             <Link href="/import">Import</Link>
             <Link href="/devices">Devices</Link>
+            {user.role === "admin" && <Link href="/accounts">Accounts</Link>}
           </nav>
-          <form action="/logout" method="post" className="logout"><button type="submit" className="secondary">Sign out</button></form>
+          <div className="logout">
+            <Link href="/account" className="muted">{user.displayName}</Link>
+            <form action="/logout" method="post"><button type="submit" className="secondary">Sign out</button></form>
+          </div>
           </>)}
         </header>
         <main>{children}</main>

@@ -1,28 +1,28 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { createSession, safeEqual, SESSION_COOKIE } from "@/lib/session";
+import { login } from "@/lib/accounts";
+import { cookieOptions, createSession, SESSION_COOKIE } from "@/lib/session";
 
-async function login(formData: FormData) {
+async function signIn(formData: FormData) {
   "use server";
-  const pw = String(formData.get("password") ?? "");
   const next = String(formData.get("next") ?? "/");
-  const expected = process.env.ADMIN_PASSWORD ?? "";
-  if (!expected || !safeEqual(pw, expected)) redirect(`/login?error=1&next=${encodeURIComponent(next)}`);
-  const s = await createSession();
-  (await cookies()).set(SESSION_COOKIE, s.value, {
-    httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: s.maxAge, path: "/",
-  });
+  const res = await login(String(formData.get("username") ?? ""), String(formData.get("password") ?? ""));
+  if (!res.ok) redirect(`/login?error=${encodeURIComponent(res.error)}&next=${encodeURIComponent(next)}`);
+  const s = await createSession(res.account.id, res.account.sessionVersion);
+  (await cookies()).set(SESSION_COOKIE, s.value, cookieOptions(s.maxAge));
+  if (res.account.mustChangePassword) redirect("/account");
   redirect(next.startsWith("/") && !next.startsWith("//") ? next : "/");
 }
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; next?: string }> }) {
   const sp = await searchParams;
   return (
-    <form action={login} className="login card">
+    <form action={signIn} className="login card">
       <h1>Sign in</h1>
       <input type="hidden" name="next" value={sp.next ?? "/"} />
-      <label>Admin password<input type="password" name="password" autoFocus required /></label>
-      {sp.error && <p className="error">Wrong password.</p>}
+      <label>Username<input name="username" autoComplete="username" autoCapitalize="none" autoFocus required /></label>
+      <label>Password<input type="password" name="password" autoComplete="current-password" required /></label>
+      {sp.error && <p className="error">{sp.error}</p>}
       <button type="submit">Sign in</button>
     </form>
   );

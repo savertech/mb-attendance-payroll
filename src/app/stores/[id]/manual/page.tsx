@@ -4,15 +4,15 @@ import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { adminPunch, createKiosk, hashPin, isValidPin, KIOSK_COOKIE } from "@/lib/manual-punch";
-import { SESSION_COOKIE, verifySession } from "@/lib/session";
+import { currentAccount } from "@/lib/accounts";
 import { fmtTime } from "../../../format";
 
 export const dynamic = "force-dynamic";
 
 async function admin() {
-  const u = await verifySession((await cookies()).get(SESSION_COOKIE)?.value).catch(() => null);
+  const u = await currentAccount();
   if (!u) redirect("/login");
-  return u;
+  return u.username;
 }
 
 async function setPin(formData: FormData) {

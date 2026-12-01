@@ -44,3 +44,9 @@ Not yet built: store and employee admin screens (add/edit via the Supabase table
 - **Network, device pushes** (`/devices`): register the device serial, then set the device's *Cloud Server Setting* (ADMS) to this server. Punches arrive within seconds via `/iclock/cdata` (ZKTeco PUSH protocol). The server must be reachable from the store (deployed online, or a PC on the same network for testing).
 - **Network, LAN pull** (`scripts/zk-pull.mjs`): for devices without Cloud Server. On a PC on the store network run `node scripts/zk-pull.mjs <device-ip>`; it saves an attlog file to upload on `/import`. Untested against real hardware yet.
 - Note: ADMS devices are identified by serial number only (how the protocol works), so only registered serials are accepted.
+
+## User accounts
+- Sign in with a username and password. Run `supabase/migrations/0003_accounts.sql`.
+- **First sign-in**: username `admin` with the `ADMIN_PASSWORD` from `.env.local` creates the first admin account. After that `ADMIN_PASSWORD` is not used; the admin changes their password under *My account* (click your name, top right).
+- **Accounts page** (admins only): create accounts with a temporary password (the person must set their own at first sign-in), reset passwords, make someone admin, disable/enable accounts. You can't disable yourself or the last admin.
+- Changing a password, resetting it or disabling an account signs that account out everywhere else. Five wrong passwords lock the account for 15 minutes.

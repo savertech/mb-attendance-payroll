@@ -18,9 +18,9 @@ Multi-store attendance and payroll for Philippine stores. Stack: Next.js + Supab
 - Screenshots in `docs/`.
 
 ## Run locally
-1. Create a Supabase project (free tier is enough for 15 stores / 80 staff), then run `supabase/migrations/0001_init.sql` in its SQL editor. Optionally run `supabase/seed.sql` for demo data.
-2. Copy `.env.example` to `.env.local` and set `DATABASE_URL`, `ADMIN_PASSWORD` and `SESSION_SECRET`.
-3. `npm install && npm run dev`, open http://localhost:3000.
+1. Create a Supabase project (free tier is enough for 15 stores / 80 staff), then run every file in `supabase/migrations` in order (0001, 0002, …) in its SQL editor. Optionally run `supabase/seed.sql` for demo data.
+2. Copy `.env.example` to `.env.local` and set `DATABASE_URL`, `ADMIN_PASSWORD` and `SESSION_SECRET`. For Supabase use the **Session pooler** URI (port 5432), not the Transaction pooler (port 6543): with the transaction pooler, connections can get stuck and pages hang.
+3. `npm install`, then `npm run build && npm start` (or `npm run dev` while developing), open http://localhost:3000. After `git pull`, rebuild before restarting.
 
 
 ## Status: Phase 3 (payroll)

@@ -74,5 +74,8 @@ npm start
 ```
 Stop the running app first (Ctrl+C in its window). The new version only shows after `npm run build`.
 
+## If your demo data has two employees with the same name
+Databases loaded with an older `seed.sql` have demo employees E0049–E0080 sharing names with E0001–E0032. Run `supabase/fix-duplicate-sample-names.sql` once in the SQL Editor: it gives those demo employees new first names and keeps all their records.
+
 ## If pages hang or load forever
 Check `DATABASE_URL` in `.env.local`: it must use the **Session pooler** address ending in `:5432/postgres`, not `:6543`. Change it, then stop the app and run `npm start` again.

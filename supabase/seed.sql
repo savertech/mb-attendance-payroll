@@ -12,7 +12,11 @@ insert into devices (store_id, serial_no, vendor, model, api_key_hash)
 select id, 'DEMO-' || code, 'demo', 'demo', encode(digest('demo-key', 'sha256'), 'hex') from stores;
 
 with names as (
-  select n, (array['Juan','Maria','Jose','Ana','Mark','Kristine','John','Angelica','Paolo','Rhea','Carlo','Joy','Miguel','Liza','Ramon','Grace'])[1 + (n * 7) % 16] as fn,
+  -- The name pattern repeats every 48 employees, so employees 49-80 take first names from a second list (all names unique).
+  select n, case when n <= 48
+              then (array['Juan','Maria','Jose','Ana','Mark','Kristine','John','Angelica','Paolo','Rhea','Carlo','Joy','Miguel','Liza','Ramon','Grace'])[1 + (n * 7) % 16]
+              else (array['Bea','Carmela','Dennis','Elena','Francis','Gina','Hector','Iris','Jerome','Karen','Leo','Mylene','Noel','Olivia','Rafael','Sheila'])[1 + (n * 7) % 16]
+            end as fn,
             (array['Dela Cruz','Santos','Reyes','Garcia','Mendoza','Torres','Flores','Villanueva','Ramos','Aquino','Castillo','Bautista'])[1 + (n * 5) % 12] as ln
   from generate_series(1, 80) n
 ), st as (select id, row_number() over (order by code) as rn from stores),

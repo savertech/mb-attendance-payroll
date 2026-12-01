@@ -184,3 +184,4 @@ details.row-edit summary::-webkit-details-marker { display: none; }
 details.row-edit[open] { text-align: left; white-space: normal; min-width: 220px; }
 details.row-edit form { margin-top: 8px; }
 details.row-edit label { display: flex; flex-direction: column; gap: 4px; }
+.notice.warn-notice { background: var(--warn-bg); color: var(--warn); }

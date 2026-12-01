@@ -21,6 +21,44 @@ export async function getPeriod(id: string) {
   return p;
 }
 
+/** Other deductions for a period: one-offs for this cutoff, plus recurring ones that have started by this cutoff. */
+export function otherDeductionsFor(period: Pick<PeriodRow, "id" | "period_start">) {
+  return sql<{ employee_id: string; name: string; amount: string; remarks: string | null }[]>`
+    select d.employee_id, t.name, d.amount::text, d.remarks from employee_deductions d join deduction_types t on t.id = d.deduction_type_id
+    where d.active and (
+      (d.recurring and (d.cutoff_start is null or d.cutoff_start <= ${period.period_start}::date))
+      or (not d.recurring and (d.cutoff_start = ${period.period_start}::date or d.period_id = ${period.id})))
+    order by d.created_at`;
+}
+
+/**
+ * Employees whose computed payroll no longer matches the deductions on file for this period
+ * (a deduction was added, edited or removed after the last compute).
+ */
+export async function staleDeductions(periodId: string): Promise<string[]> {
+  const period = await getPeriod(periodId);
+  if (!period) return [];
+  const [items, current] = await Promise.all([
+    sql<{ employee_id: string; name: string; details: { otherDeductions?: { label: string; amount: number; remarks?: string }[] } }[]>`
+      select i.employee_id, e.first_name || ' ' || e.last_name as name, i.details
+      from payroll_items i join employees e on e.id = i.employee_id where i.period_id = ${periodId}`,
+    otherDeductionsFor(period),
+  ]);
+  if (items.length === 0) return [];
+  // Compare type, amount and remarks, so edits that keep the total the same are caught too.
+  const sig = (xs: { label: string; amount: number; remarks?: string | null }[]) =>
+    xs.map((x) => `${x.label}|${Number(x.amount).toFixed(2)}|${x.remarks ?? ""}`).sort().join("\n");
+  const want = new Map<string, { label: string; amount: number; remarks: string | null }[]>();
+  for (const d of current) {
+    const list = want.get(d.employee_id) ?? [];
+    list.push({ label: d.name, amount: Number(d.amount), remarks: d.remarks });
+    want.set(d.employee_id, list);
+  }
+  return items
+    .filter((i) => sig(i.details.otherDeductions ?? []) !== sig(want.get(i.employee_id) ?? []))
+    .map((i) => i.name);
+}
+
 /** (Re)compute attendance_days and payroll_items for a draft period. */
 export async function runPayroll(periodId: string): Promise<{ employees: number; warnings: number }> {
   const period = await getPeriod(periodId);
@@ -59,13 +97,7 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
     sql<{ id: string; employee_id: string; balance: string; installment: string }[]>`
       select id, employee_id, balance::text, installment::text from cash_advances
       where status = 'active' and balance > 0 order by granted_on`,
-    // Other deductions: one-offs for this cutoff, plus recurring ones that have started by this cutoff.
-    sql<{ employee_id: string; name: string; amount: string; remarks: string | null }[]>`
-      select d.employee_id, t.name, d.amount::text, d.remarks from employee_deductions d join deduction_types t on t.id = d.deduction_type_id
-      where d.active and (
-        (d.recurring and (d.cutoff_start is null or d.cutoff_start <= ${period.period_start}::date))
-        or (not d.recurring and (d.cutoff_start = ${period.period_start}::date or d.period_id = ${periodId})))
-      order by d.created_at`,
+    otherDeductionsFor(period),
   ]);
 
   let warnings = 0;
@@ -158,5 +190,25 @@ export async function finalizePayroll(periodId: string) {
       }
     }
     await tx`update payroll_periods set status = 'finalized' where id = ${periodId}`;
+  });
+}
+
+/**
+ * Reopen a finalized period so it can be corrected: undoes the cash-advance installments that
+ * finalizing applied, and sets the period back to draft. Recompute and finalize again afterwards.
+ */
+export async function reopenPayroll(periodId: string) {
+  await sql.begin(async (tx) => {
+    const [p] = await tx<{ status: string }[]>`select status from payroll_periods where id = ${periodId} for update`;
+    if (!p || p.status !== "finalized") throw new Error("Only finalized periods can be reopened");
+    const pays = await tx<{ cash_advance_id: string; amount: string }[]>`
+      select c.cash_advance_id, c.amount::text from cash_advance_payments c
+      join payroll_items i on i.id = c.payroll_item_id where i.period_id = ${periodId}`;
+    for (const c of pays) {
+      await tx`update cash_advances set balance = balance + ${c.amount}::numeric,
+                 status = case when status = 'paid' then 'active' else status end where id = ${c.cash_advance_id}`;
+    }
+    await tx`delete from cash_advance_payments c using payroll_items i where i.id = c.payroll_item_id and i.period_id = ${periodId}`;
+    await tx`update payroll_periods set status = 'draft' where id = ${periodId}`;
   });
 }

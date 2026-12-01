@@ -68,7 +68,7 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
               {emps.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
             </select>
           </label>
-          <label>Deduction
+          <label>Deduction type
             <input name="type" list="deduction-types" required maxLength={60} placeholder="e.g. Cash shortage" autoComplete="off" />
             <datalist id="deduction-types">{types.map((t) => <option key={t.name} value={t.name} />)}</datalist>
           </label>
@@ -105,7 +105,7 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
       <div className="table-wrap">
         <table className="deductions">
           <thead>
-            <tr><th>Employee</th><th>Store</th><th>Deduction</th><th>Remarks</th><th>Cutoff</th><th className="num">Amount</th><th></th></tr>
+            <tr><th>Employee</th><th>Store</th><th>Deduction type</th><th>Remarks</th><th>Cutoff</th><th className="num">Amount</th><th></th></tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
@@ -136,6 +136,7 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
                         <form action={updateDeduction} className="stack-sm">
                           <input type="hidden" name="id" value={r.id} />
                           <input type="hidden" name="back" value={backUrl} />
+                          <label>Deduction type<input name="type" list="deduction-types" maxLength={60} defaultValue={r.type} required autoComplete="off" /></label>
                           <label>Amount (₱)<input type="number" name="amount" min="0.01" step="0.01" defaultValue={Number(r.amount)} required /></label>
                           <label>Remarks<input name="remarks" maxLength={300} defaultValue={r.remarks ?? ""} /></label>
                           <div className="inline">

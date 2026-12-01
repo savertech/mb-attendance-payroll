@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
-import { finalizePayroll, getPeriod, runPayroll } from "@/lib/payroll-run";
+import { finalizePayroll, getPeriod, reopenPayroll, runPayroll, staleDeductions } from "@/lib/payroll-run";
+import { currentAccount } from "@/lib/accounts";
 import { peso } from "../../format";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +18,18 @@ async function run(formData: FormData) {
 async function finalize(formData: FormData) {
   "use server";
   const id = String(formData.get("id"));
+  // Recompute first so the finalized payslips include every deduction, OT approval and punch entered so far.
+  await runPayroll(id);
   await finalizePayroll(id);
+  redirect(`/payroll/${id}`);
+}
+
+async function reopen(formData: FormData) {
+  "use server";
+  const id = String(formData.get("id"));
+  const me = await currentAccount();
+  if (me?.role !== "admin") redirect(`/payroll/${id}`);
+  await reopenPayroll(id);
   redirect(`/payroll/${id}`);
 }
 
@@ -45,6 +57,8 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
   const sum = (k: keyof Item) => items.reduce((a, i) => a + Number(i[k]), 0);
   const warnings = items.flatMap((i) => (i.details.warnings ?? []).map((w) => `${i.name}: ${w}`));
   const draft = period.status === "draft";
+  const stale = await staleDeductions(id);
+  const isAdmin = (await currentAccount())?.role === "admin";
 
   return (
     <>
@@ -58,7 +72,10 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
           <form action={run}><input type="hidden" name="id" value={id} /><button type="submit">{items.length ? "Recompute payroll" : "Compute payroll"}</button></form>
         )}
         {draft && items.length > 0 && (
-          <form action={finalize}><input type="hidden" name="id" value={id} /><button type="submit" className="secondary">Finalize (locks period, applies cash advances)</button></form>
+          <form action={finalize}><input type="hidden" name="id" value={id} /><button type="submit" className="secondary">Recompute and finalize (locks period, applies cash advances)</button></form>
+        )}
+        {period.status === "finalized" && isAdmin && (
+          <form action={reopen}><input type="hidden" name="id" value={id} /><button type="submit" className="secondary">Reopen for changes</button></form>
         )}
         <form className="inline">
           <select name="store" defaultValue={store ?? ""}>
@@ -77,6 +94,14 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
           <div className="kpi"><span>Cash advances</span><b>{peso(sum("cash_advance_total"))}</b></div>
           <div className="kpi"><span>Net pay</span><b>{peso(sum("net_pay"))}</b></div>
         </section>
+      )}
+
+      {stale.length > 0 && (
+        <p className="notice warn-notice">
+          Deductions changed after this payroll was {draft ? "computed" : "finalized"}, so the payslips of {stale.slice(0, 3).join(", ")}
+          {stale.length > 3 ? ` and ${stale.length - 3} more` : ""} don&apos;t show them yet.{" "}
+          {draft ? <>Click <b>Recompute payroll</b> to apply them.</> : <>To apply them, {isAdmin ? <>click <b>Reopen for changes</b>, then recompute and finalize again.</> : "ask an admin to reopen this payroll."}</>}
+        </p>
       )}
 
       {warnings.length > 0 && (

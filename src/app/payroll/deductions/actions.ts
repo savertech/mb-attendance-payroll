@@ -46,7 +46,7 @@ export async function addDeduction(fd: FormData) {
   if (amount === null) back(fd, "Enter an amount greater than zero.", true);
   if (!period) back(fd, "Pick the cutoff it applies to.", true);
   if (!recurring && (await locked(period.start))) {
-    back(fd, `Payroll for ${cutoffLabel(period)} is already finalized. Pick a later cutoff.`, true);
+    back(fd, `Payroll for ${cutoffLabel(period)} is already finalized. Pick a later cutoff, or have an admin reopen that payroll first.`, true);
   }
   const [emp] = await sql<{ name: string }[]>`select first_name || ' ' || last_name as name from employees where id = ${employeeId}`;
   if (!emp) back(fd, "Employee not found.", true);
@@ -74,7 +74,13 @@ export async function updateDeduction(fd: FormData) {
     select recurring, cutoff_start::text from employee_deductions where id = ${id}`;
   if (!d) back(fd, "Deduction not found.", true);
   if (!d.recurring && (await locked(d.cutoff_start))) back(fd, "That cutoff's payroll is finalized, so this deduction can't be changed.", true);
-  await sql`update employee_deductions set amount = ${amount}, remarks = ${remarksOf(fd)}, updated_at = now() where id = ${id}`;
+  const typeName = String(fd.get("type") ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
+  if (!typeName) back(fd, "Enter what the deduction is for (for example Cash shortage).", true);
+  await sql.begin(async (tx) => {
+    let [t] = await tx<{ id: string }[]>`select id from deduction_types where lower(name) = lower(${typeName})`;
+    if (!t) [t] = await tx<{ id: string }[]>`insert into deduction_types (name) values (${typeName}) returning id`;
+    await tx`update employee_deductions set deduction_type_id = ${t.id}, amount = ${amount}, remarks = ${remarksOf(fd)}, updated_at = now() where id = ${id}`;
+  });
   revalidatePath(PAGE);
   back(fd, "Deduction updated. Recompute that payroll to apply it.");
 }

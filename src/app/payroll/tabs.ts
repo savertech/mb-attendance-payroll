@@ -1,0 +1,4 @@
+// Payroll sub-tabs. Add new ones here; "/payroll" also covers its period and payslip pages.
+export const PAYROLL_TABS = [
+  { href: "/payroll", label: "Payroll Cut-off" },
+];

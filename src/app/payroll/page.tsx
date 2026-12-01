@@ -32,7 +32,6 @@ export default async function PayrollList() {
 
   return (
     <>
-      <div className="head"><h1>Payroll</h1></div>
       <form action={createPeriod} className="toolbar">
         <label>Month <input type="month" name="month" defaultValue={month} required /></label>
         <label>Cutoff

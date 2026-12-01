@@ -48,9 +48,9 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
 
   return (
     <>
-      <Link href="/payroll" className="muted">← Payroll</Link>
+      <Link href="/payroll" className="muted">← Payroll Cut-off</Link>
       <div className="head">
-        <h1>{period.period_start} to {period.period_end}</h1>
+        <h2>{period.period_start} to {period.period_end}</h2>
         <span className={`chip p-${period.status}`}>{period.status}</span>
       </div>
       <div className="toolbar">

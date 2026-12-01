@@ -67,5 +67,6 @@ Not yet built: store and employee admin screens (add/edit via the Supabase table
 
 ## Reports
 - **Reports** tab with sub-tabs. To add one, create a page under `src/app/reports/<name>/` and list it in `src/app/reports/tabs.ts`.
+- **Payroll** tab also has sub-tabs (`src/app/payroll/tabs.ts`); the first is **Payroll Cut-off** (open, compute and finalize cutoffs, payslips).
 - **Undertime Overtime Summary**: per employee for a date range (defaults to the current cutoff; max 62 days) and store. Shows days worked, late, undertime, overtime worked, and OT approved / pending / rejected, with an expandable day-by-day breakdown. Uses the roster shift for each day. **Download Excel (CSV)** and **Print**.
 - No migration needed.

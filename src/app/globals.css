@@ -159,3 +159,4 @@ td.check input, th.check input { width: 18px; height: 18px; margin: 0; cursor: p
 .bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
 .bulk-bar .muted { margin-right: auto; }
 .bulk-bar button:disabled { opacity: .45; cursor: not-allowed; }
+.head h2 { margin: 0; font-size: 19px; }

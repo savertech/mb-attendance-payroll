@@ -38,6 +38,19 @@ export default async function Home() {
               <span className="muted">{s.area ?? s.code}</span>
             </div>
             <div className="big">{s.onDuty}<small> / {s.headcount - s.dayOff} on duty</small></div>
+            {(() => {
+              const on = rows.filter((r) => r.storeId === s.id && r.status === "on_duty").sort((a, b) => (a.shiftLabel + a.name).localeCompare(b.shiftLabel + b.name));
+              return on.length > 0 ? (
+                <ul className="on-duty">
+                  {on.map((r) => (
+                    <li key={r.id}>
+                      <span className="who">{r.name}</span>
+                      <span className="shift">{r.shiftName ? `${r.shiftName} ` : ""}{r.shiftLabel}{r.lateMinutes > 0 && <span className="chip warn">late {r.lateMinutes}m</span>}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="muted none">No one clocked in</p>;
+            })()}
             <div className="chips">
               {s.lateToday > 0 && <span className="chip warn">{s.lateToday} late</span>}
               {s.lateNotIn > 0 && <span className="chip bad">{s.lateNotIn} not in</span>}

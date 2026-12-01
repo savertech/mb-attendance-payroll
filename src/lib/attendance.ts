@@ -7,6 +7,7 @@ export interface Shift {
   start: string; // "HH:MM" local
   end: string; // "HH:MM" local; if <= start the shift ends the next day
   breakMinutes: number; // unpaid break inside the shift
+  name?: string; // display name, e.g. "Opening"
 }
 
 export interface AttendanceRules {

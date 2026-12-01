@@ -12,7 +12,7 @@ Multi-store attendance and payroll for Philippine stores. Stack: Next.js + Supab
     npm install && npm test
 
 ## Status: Phase 2 (dashboard)
-- `/` all stores: on duty now, clocked out, late today, not in yet, absent, plus a late/absent list. Refreshes every minute.
+- `/` all stores: on duty now, clocked out, late today, not in yet, absent, plus a late/absent list. Each store box lists who is on duty with their shift (name and hours) and a late tag. Refreshes every minute.
 - `/stores/[id]`: each employee's live status, shift, time in/out, late minutes.
 - `POST /api/punches`: device-agnostic intake (see the comment in `src/app/api/punches/route.ts`). Idempotent, so devices can resend after going offline.
 - Screenshots in `docs/`.

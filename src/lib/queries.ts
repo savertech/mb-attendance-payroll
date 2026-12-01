@@ -25,9 +25,9 @@ export async function loadBoard(now = new Date(), storeId?: string) {
   const stores = await sql<{ id: string; code: string; name: string; area: string | null; grace_minutes: number }[]>`
     select id, code, name, area, grace_minutes from stores where active order by name`;
   const emps = await sql<
-    { id: string; name: string; store_id: string; start_time: string | null; end_time: string | null; break_minutes: number | null; rest_days: number[] }[]
+    { id: string; name: string; store_id: string; start_time: string | null; end_time: string | null; break_minutes: number | null; rest_days: number[]; shift_name: string | null }[]
   >`
-    select e.id, e.first_name || ' ' || e.last_name as name, e.store_id, s.start_time::text, s.end_time::text, s.break_minutes, e.rest_days
+    select e.id, e.first_name || ' ' || e.last_name as name, e.store_id, s.start_time::text, s.end_time::text, s.break_minutes, e.rest_days, s.name as shift_name
     from employees e left join shifts s on s.id = e.shift_id
     where e.active ${storeId ? sql`and e.store_id = ${storeId}` : sql``}
     order by e.last_name, e.first_name`;
@@ -39,8 +39,8 @@ export async function loadBoard(now = new Date(), storeId?: string) {
         where employee_id = any(${ids}::uuid[]) and punched_at >= ${since} and punched_at <= ${now}`
     : [];
   const roster = ids.length
-    ? await sql<{ employee_id: string; work_date: string; start_time: string | null; end_time: string | null; break_minutes: number | null }[]>`
-        select o.employee_id, o.work_date::text, s.start_time::text, s.end_time::text, s.break_minutes
+    ? await sql<{ employee_id: string; work_date: string; start_time: string | null; end_time: string | null; break_minutes: number | null; shift_name: string | null }[]>`
+        select o.employee_id, o.work_date::text, s.start_time::text, s.end_time::text, s.break_minutes, s.name as shift_name
         from schedule_overrides o left join shifts s on s.id = o.shift_id
         where o.employee_id = any(${ids}::uuid[]) and o.work_date between ${today}::date - 1 and ${today}::date`
     : [];
@@ -51,12 +51,12 @@ export async function loadBoard(now = new Date(), storeId?: string) {
       id: e.id,
       name: e.name,
       storeId: e.store_id,
-      shift: e.start_time && e.end_time ? { start: hhmm(e.start_time), end: hhmm(e.end_time), breakMinutes: e.break_minutes ?? 0 } : null,
+      shift: e.start_time && e.end_time ? { start: hhmm(e.start_time), end: hhmm(e.end_time), breakMinutes: e.break_minutes ?? 0, name: e.shift_name ?? undefined } : null,
       restDays: e.rest_days,
       schedule: Object.fromEntries(
         roster.filter((o) => o.employee_id === e.id).map((o) => [
           o.work_date,
-          o.start_time && o.end_time ? { start: hhmm(o.start_time), end: hhmm(o.end_time), breakMinutes: o.break_minutes ?? 0 } : null,
+          o.start_time && o.end_time ? { start: hhmm(o.start_time), end: hhmm(o.end_time), breakMinutes: o.break_minutes ?? 0, name: o.shift_name ?? undefined } : null,
         ]),
       ),
       punches: punches.filter((p) => p.employee_id === e.id).map((p) => new Date(p.punched_at)),

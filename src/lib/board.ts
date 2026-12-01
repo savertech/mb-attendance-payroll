@@ -21,6 +21,7 @@ export interface BoardRow {
   status: LiveStatus;
   businessDate: string;
   shiftLabel: string;
+  shiftName: string | null;
   timeIn: Date | null;
   timeOut: Date | null;
   lateMinutes: number;
@@ -57,15 +58,16 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
       shift = ys;
     }
   }
-  if (!shift) return { ...base, status: "day_off", businessDate: date, shiftLabel: e.shift || e.schedule?.[date] === null ? "Day off" : "No shift" };
+  if (!shift) return { ...base, shiftName: null, status: "day_off", businessDate: date, shiftLabel: e.shift || e.schedule?.[date] === null ? "Day off" : "No shift" };
   const label = `${shift.start}–${shift.end}`;
+  const shiftName = shift.name ?? null;
 
   const { start, end } = shiftBounds(date, shift);
   const ps = punchesForShift(date, shift, e.punches.filter((p) => p <= now)).sort((a, b) => a.getTime() - b.getTime());
   if (ps.length === 0) {
     const late = Math.floor((now.getTime() - start.getTime()) / MIN);
-    if (now > end) return { ...base, status: "absent", businessDate: date, shiftLabel: label };
-    return { ...base, status: late > graceMinutes ? "late_not_in" : "scheduled", businessDate: date, shiftLabel: label };
+    if (now > end) return { ...base, shiftName, status: "absent", businessDate: date, shiftLabel: label };
+    return { ...base, shiftName, status: late > graceMinutes ? "late_not_in" : "scheduled", businessDate: date, shiftLabel: label };
   }
   const timeIn = ps[0];
   const lateRaw = Math.max(0, Math.floor((timeIn.getTime() - start.getTime()) / MIN));
@@ -76,6 +78,7 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
     status: onDuty ? "on_duty" : "clocked_out",
     businessDate: date,
     shiftLabel: label,
+    shiftName,
     timeIn,
     timeOut: onDuty ? null : ps[ps.length - 1],
     lateMinutes,

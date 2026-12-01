@@ -56,3 +56,13 @@ Open PowerShell and run:
 cd $HOME\Documents\mb-attendance-payroll
 npm run dev
 ```
+
+## Updating to the latest version
+1. Run any new SQL file in `supabase/migrations` (for example `0003_accounts.sql`) in Supabase's **SQL Editor**, once.
+2. In PowerShell:
+```powershell
+cd $HOME\Documents\mb-attendance-payroll
+git pull
+npm install
+npm run dev
+```

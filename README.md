@@ -64,3 +64,8 @@ Not yet built: store and employee admin screens (add/edit via the Supabase table
 - The roster drives everything: the live dashboard (late / not in / day off) and payroll (lateness, undertime, rest-day pay) use the scheduled shift for that date.
 - **Scheduling supervisor** role (Accounts page): can only open the Schedule page, and only for the stores assigned to them. Admins and users can schedule every store.
 - Run `supabase/migrations/0005_scheduling.sql`.
+
+## Reports
+- **Reports** tab with sub-tabs. To add one, create a page under `src/app/reports/<name>/` and list it in `src/app/reports/tabs.ts`.
+- **Undertime Overtime Summary**: per employee for a date range (defaults to the current cutoff; max 62 days) and store. Shows days worked, late, undertime, overtime worked, and OT approved / pending / rejected, with an expandable day-by-day breakdown. Uses the roster shift for each day. **Download Excel (CSV)** and **Print**.
+- No migration needed.

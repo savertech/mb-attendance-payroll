@@ -100,58 +100,88 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
     otherDeductionsFor(period),
   ]);
 
+  // Compute everything in memory first, then write it with a few bulk statements. Writing row by row meant
+  // ~1,300 round trips to the database, which takes minutes over the internet to Supabase.
   let warnings = 0;
-  await sql.begin(async (tx) => {
-    await tx`delete from payroll_items where period_id = ${periodId}`;
-    for (const e of emps) {
-      const days: PayDay[] = [];
-      const myPunches = punches.filter((p) => p.employee_id === e.id).map((p) => new Date(p.punched_at));
-      for (const date of dates) {
-        const ov = overrides.find((o) => o.employee_id === e.id && o.work_date === date);
-        const shiftSrc = ov ?? e;
-        const off = ov ? ov.start_time === null : e.rest_days.includes(dayOfWeek(date));
-        if (!shiftSrc.start_time || !shiftSrc.end_time) {
-          // Day off with no shift: count only if they actually worked (uses the regular shift if any).
-          if (!e.start_time || !e.end_time) continue;
-        }
-        const shift: Shift = {
-          start: hhmm((shiftSrc.start_time ?? e.start_time)!),
-          end: hhmm((shiftSrc.end_time ?? e.end_time)!),
-          breakMinutes: shiftSrc.break_minutes ?? e.break_minutes ?? 60,
-        };
-        const approved = ot.filter((o) => o.employee_id === e.id && o.work_date === date).reduce((a, o) => a + o.minutes, 0);
-        const result = computeDay(date, shift, myPunches, { graceMinutes: e.grace_minutes, minOvertimeMinutes: e.min_overtime_minutes }, approved);
-        const hol = holidays.find((h) => h.holiday_date === date && (!h.store_id || h.store_id === e.store_id));
-        const dayType: DayType = hol?.kind ?? "regular";
-        if (off && result.status === "absent" && dayType === "regular") {
-          await upsertDay(tx, e.id, e.store_id, { ...result, status: "day_off" as never });
-          continue;
-        }
-        // A worked day off is paid at rest-day rates; late/undertime don't apply.
-        const r = off && result.status === "present" ? { ...result, lateMinutes: 0, undertimeMinutes: 0, regularMinutes: result.scheduledMinutes } : result;
-        await upsertDay(tx, e.id, e.store_id, r);
-        days.push({ result: r, dayType, restDay: off });
+  const dayRows: Record<string, unknown>[] = [];
+  const itemRows: Record<string, unknown>[] = [];
+  const dayRow = (employeeId: string, storeId: string, d: ReturnType<typeof computeDay>, status: string = d.status) => ({
+    employee_id: employeeId, work_date: d.date, store_id: storeId, status, time_in: d.timeIn, time_out: d.timeOut,
+    scheduled_minutes: d.scheduledMinutes, regular_minutes: d.regularMinutes, late_minutes: d.lateMinutes,
+    undertime_minutes: d.undertimeMinutes, overtime_claimable_minutes: d.overtimeClaimableMinutes,
+    overtime_approved_minutes: d.overtimeApprovedMinutes, night_diff_minutes: d.nightDiffMinutes,
+    overtime_night_diff_minutes: d.overtimeNightDiffMinutes,
+  });
+  const by = <T extends { employee_id: string }>(rows: readonly T[]) => {
+    const m = new Map<string, T[]>();
+    for (const r of rows) (m.get(r.employee_id) ?? m.set(r.employee_id, []).get(r.employee_id)!).push(r);
+    return m;
+  };
+  const punchesBy = by(punches), overridesBy = by(overrides), otBy = by(ot), advancesBy = by(advances), deductionsBy = by(deductions);
+
+  for (const e of emps) {
+    const days: PayDay[] = [];
+    const myPunches = (punchesBy.get(e.id) ?? []).map((p) => new Date(p.punched_at));
+    const myOverrides = overridesBy.get(e.id) ?? [];
+    const myOt = otBy.get(e.id) ?? [];
+    for (const date of dates) {
+      const ov = myOverrides.find((o) => o.work_date === date);
+      const shiftSrc = ov ?? e;
+      const off = ov ? ov.start_time === null : e.rest_days.includes(dayOfWeek(date));
+      if (!shiftSrc.start_time || !shiftSrc.end_time) {
+        // Day off with no shift: count only if they actually worked (uses the regular shift if any).
+        if (!e.start_time || !e.end_time) continue;
       }
-      const pay = computePayroll(
-        { rateType: e.rate_type, rate: Number(e.rate), hoursPerDay: Number(e.hours_per_day), minimumWageEarner: e.minimum_wage_earner },
-        days,
-        { contributionSchedule: "split", cutoff: period.cutoff },
-        advances.filter((a) => a.employee_id === e.id).map((a) => ({ id: a.id, balance: Number(a.balance), installment: Number(a.installment) })),
-        deductions.filter((d) => d.employee_id === e.id).map((d) => ({ label: d.name, amount: Number(d.amount), ...(d.remarks ? { remarks: d.remarks } : {}) })),
-      );
-      warnings += pay.warnings.length;
-      const ca = pay.cashAdvanceDeductions.reduce((a, c) => a + c.amount, 0);
-      const other = pay.otherDeductions.reduce((a, c) => a + c.amount, 0);
-      await tx`
-        insert into payroll_items (period_id, employee_id, store_id, days_present, regular_hours, late_minutes, undertime_minutes,
-          overtime_hours, basic_pay, late_undertime_deduction, premium_pay, holiday_pay, overtime_pay, night_diff_pay, gross_pay,
-          sss_ee, sss_er, philhealth_ee, philhealth_er, pagibig_ee, pagibig_er, withholding_tax, cash_advance_total,
-          other_deductions_total, total_deductions, net_pay, details)
-        values (${periodId}, ${e.id}, ${e.store_id}, ${pay.daysPresent}, ${pay.regularHours}, ${pay.lateMinutes}, ${pay.undertimeMinutes},
-          ${pay.overtimeHours}, ${pay.basicPay}, ${pay.lateUndertimeDeduction}, ${pay.premiumPay}, ${pay.holidayPay}, ${pay.overtimePay},
-          ${pay.nightDiffPay}, ${pay.grossPay}, ${pay.sss.employee}, ${pay.sss.employer}, ${pay.philhealth.employee}, ${pay.philhealth.employer},
-          ${pay.pagibig.employee}, ${pay.pagibig.employer}, ${pay.withholdingTax}, ${ca}, ${other}, ${pay.totalDeductions}, ${pay.netPay},
-          ${tx.json({ cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings } as never)})`;
+      const shift: Shift = {
+        start: hhmm((shiftSrc.start_time ?? e.start_time)!),
+        end: hhmm((shiftSrc.end_time ?? e.end_time)!),
+        breakMinutes: shiftSrc.break_minutes ?? e.break_minutes ?? 60,
+      };
+      const approved = myOt.filter((o) => o.work_date === date).reduce((a, o) => a + o.minutes, 0);
+      const result = computeDay(date, shift, myPunches, { graceMinutes: e.grace_minutes, minOvertimeMinutes: e.min_overtime_minutes }, approved);
+      const hol = holidays.find((h) => h.holiday_date === date && (!h.store_id || h.store_id === e.store_id));
+      const dayType: DayType = hol?.kind ?? "regular";
+      if (off && result.status === "absent" && dayType === "regular") {
+        dayRows.push(dayRow(e.id, e.store_id, result, "day_off"));
+        continue;
+      }
+      // A worked day off is paid at rest-day rates; late/undertime don't apply.
+      const r = off && result.status === "present" ? { ...result, lateMinutes: 0, undertimeMinutes: 0, regularMinutes: result.scheduledMinutes } : result;
+      dayRows.push(dayRow(e.id, e.store_id, r));
+      days.push({ result: r, dayType, restDay: off });
+    }
+    const pay = computePayroll(
+      { rateType: e.rate_type, rate: Number(e.rate), hoursPerDay: Number(e.hours_per_day), minimumWageEarner: e.minimum_wage_earner },
+      days,
+      { contributionSchedule: "split", cutoff: period.cutoff },
+      (advancesBy.get(e.id) ?? []).map((a) => ({ id: a.id, balance: Number(a.balance), installment: Number(a.installment) })),
+      (deductionsBy.get(e.id) ?? []).map((d) => ({ label: d.name, amount: Number(d.amount), ...(d.remarks ? { remarks: d.remarks } : {}) })),
+    );
+    warnings += pay.warnings.length;
+    itemRows.push({
+      period_id: periodId, employee_id: e.id, store_id: e.store_id, days_present: pay.daysPresent, regular_hours: pay.regularHours,
+      late_minutes: pay.lateMinutes, undertime_minutes: pay.undertimeMinutes, overtime_hours: pay.overtimeHours,
+      basic_pay: pay.basicPay, late_undertime_deduction: pay.lateUndertimeDeduction, premium_pay: pay.premiumPay,
+      holiday_pay: pay.holidayPay, overtime_pay: pay.overtimePay, night_diff_pay: pay.nightDiffPay, gross_pay: pay.grossPay,
+      sss_ee: pay.sss.employee, sss_er: pay.sss.employer, philhealth_ee: pay.philhealth.employee, philhealth_er: pay.philhealth.employer,
+      pagibig_ee: pay.pagibig.employee, pagibig_er: pay.pagibig.employer, withholding_tax: pay.withholdingTax,
+      cash_advance_total: pay.cashAdvanceDeductions.reduce((a, c) => a + c.amount, 0),
+      other_deductions_total: pay.otherDeductions.reduce((a, c) => a + c.amount, 0),
+      total_deductions: pay.totalDeductions, net_pay: pay.netPay,
+      details: sql.json({ cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings } as never),
+    });
+  }
+
+  await sql.begin(async (tx) => {
+    // One recompute per period at a time; a second click waits for the first instead of fighting over the same rows.
+    await tx`select pg_advisory_xact_lock(hashtext(${"payroll:" + periodId}))`;
+    const [p] = await tx<{ status: string }[]>`select status from payroll_periods where id = ${periodId} for update`;
+    if (!p || p.status !== "draft") throw new Error("Only draft periods can be recomputed");
+    await tx`delete from payroll_items where period_id = ${periodId}`;
+    for (let i = 0; i < dayRows.length; i += 1000) await upsertDays(tx, dayRows.slice(i, i + 1000));
+    for (let i = 0; i < itemRows.length; i += 500) {
+      const chunk = itemRows.slice(i, i + 500);
+      await tx`insert into payroll_items ${tx(chunk as never, Object.keys(chunk[0]) as never)}`;
     }
   });
   return { employees: emps.length, warnings };
@@ -159,14 +189,10 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
 
 type Tx = TransactionSql<Record<string, never>>;
 
-async function upsertDay(tx: Tx, employeeId: string, storeId: string, d: ReturnType<typeof computeDay>) {
+async function upsertDays(tx: Tx, rows: Record<string, unknown>[]) {
+  if (rows.length === 0) return;
   await tx`
-    insert into attendance_days (employee_id, work_date, store_id, status, time_in, time_out, scheduled_minutes, regular_minutes,
-      late_minutes, undertime_minutes, overtime_claimable_minutes, overtime_approved_minutes, night_diff_minutes,
-      overtime_night_diff_minutes, computed_at)
-    values (${employeeId}, ${d.date}, ${storeId}, ${d.status}, ${d.timeIn}, ${d.timeOut}, ${d.scheduledMinutes}, ${d.regularMinutes},
-      ${d.lateMinutes}, ${d.undertimeMinutes}, ${d.overtimeClaimableMinutes}, ${d.overtimeApprovedMinutes}, ${d.nightDiffMinutes},
-      ${d.overtimeNightDiffMinutes}, now())
+    insert into attendance_days ${tx(rows as never, Object.keys(rows[0]) as never)}
     on conflict (employee_id, work_date) do update set
       store_id = excluded.store_id, status = excluded.status, time_in = excluded.time_in, time_out = excluded.time_out,
       scheduled_minutes = excluded.scheduled_minutes, regular_minutes = excluded.regular_minutes, late_minutes = excluded.late_minutes,

@@ -5,6 +5,7 @@ import { sql } from "@/lib/db";
 import { finalizePayroll, getPeriod, reopenPayroll, runPayroll, staleDeductions } from "@/lib/payroll-run";
 import { currentAccount } from "@/lib/accounts";
 import { peso } from "../../format";
+import { SubmitButton } from "../submit-button";
 
 export const dynamic = "force-dynamic";
 
@@ -69,13 +70,13 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
       </div>
       <div className="toolbar">
         {draft && (
-          <form action={run}><input type="hidden" name="id" value={id} /><button type="submit">{items.length ? "Recompute payroll" : "Compute payroll"}</button></form>
+          <form action={run}><input type="hidden" name="id" value={id} /><SubmitButton pending="Computing… please wait">{items.length ? "Recompute payroll" : "Compute payroll"}</SubmitButton></form>
         )}
         {draft && items.length > 0 && (
-          <form action={finalize}><input type="hidden" name="id" value={id} /><button type="submit" className="secondary">Recompute and finalize (locks period, applies cash advances)</button></form>
+          <form action={finalize}><input type="hidden" name="id" value={id} /><SubmitButton className="secondary" pending="Finalizing… please wait">Recompute and finalize (locks period, applies cash advances)</SubmitButton></form>
         )}
         {period.status === "finalized" && isAdmin && (
-          <form action={reopen}><input type="hidden" name="id" value={id} /><button type="submit" className="secondary">Reopen for changes</button></form>
+          <form action={reopen}><input type="hidden" name="id" value={id} /><SubmitButton className="secondary" pending="Reopening…">Reopen for changes</SubmitButton></form>
         )}
         <form className="inline">
           <select name="store" defaultValue={store ?? ""}>

@@ -50,3 +50,10 @@ Not yet built: store and employee admin screens (add/edit via the Supabase table
 - **First sign-in**: username `admin` with the `ADMIN_PASSWORD` from `.env.local` creates the first admin account. After that `ADMIN_PASSWORD` is not used; the admin changes their password under *My account* (click your name, top right).
 - **Accounts page** (admins only): create accounts with a temporary password (the person must set their own at first sign-in), reset passwords, make someone admin, disable/enable accounts. You can't disable yourself or the last admin.
 - Changing a password, resetting it or disabling an account signs that account out everywhere else. Five wrong passwords lock the account for 15 minutes.
+
+## Employees, stores and shifts
+- **Employees** page: search by name, employee no., device ID or position; filter by store and status. **Add employee** suggests the next employee number.
+- Profile: personal details (birth date, mobile, email, address, emergency contact), employment (employee no., position, store, shift, rest days, date hired, biometric device ID, status / separation date), pay (daily or hourly rate, hours per day, minimum-wage-earner flag) and government IDs (SSS, PhilHealth, Pag-IBIG, TIN), plus notes.
+- Setting a device ID links punches already received under that ID. Duplicate employee numbers or device IDs are refused.
+- **Stores & shifts** page: add or edit stores (code, name, area, late grace, minimum OT, open/closed) and shifts (start, end, break; an end before the start is a night shift).
+- Run `supabase/migrations/0004_employee_profiles.sql`.

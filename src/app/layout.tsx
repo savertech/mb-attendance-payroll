@@ -14,12 +14,14 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <Link href="/" className="brand">MB Attendance</Link>
           {user && (<>
           <nav>
-            <Link href="/">Stores</Link>
+            <Link href="/">Dashboard</Link>
+            <Link href="/employees">Employees</Link>
             <Link href="/payroll">Payroll</Link>
             <Link href="/overtime">Overtime</Link>
             <Link href="/cash-advances">Cash advances</Link>
             <Link href="/import">Import</Link>
             <Link href="/devices">Devices</Link>
+            <Link href="/settings">Stores &amp; shifts</Link>
             {user.role === "admin" && <Link href="/accounts">Accounts</Link>}
           </nav>
           <div className="logout">

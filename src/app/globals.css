@@ -96,3 +96,17 @@ code { background: var(--chip); padding: 1px 5px; border-radius: 4px; font-size:
 .narrow { max-width: 420px; }
 .notice.error { background: var(--bad-bg); }
 tr.inactive td { opacity: .6; }
+a.button { display: inline-block; padding: 7px 14px; border-radius: 8px; background: var(--accent); color: #fff; margin-left: auto; }
+.emp-form { display: flex; flex-direction: column; gap: 14px; max-width: 960px; }
+fieldset.card { border: 1px solid var(--line); margin: 0; }
+legend { font-weight: 600; padding: 0 6px; }
+.grid-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.grid-form input, .grid-form select { color: var(--text); width: 100%; }
+label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
+.days { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 12px; }
+textarea { width: 100%; font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text); }
+.row-form { padding: 6px 0; border-bottom: 1px solid var(--line); }
+input.xs { width: 72px; }
+label.mini { flex-direction: row; align-items: center; gap: 4px; }
+h3 { font-size: 14px; margin: 8px 0 0; }
+.grid-form input[type=checkbox] { width: auto; }

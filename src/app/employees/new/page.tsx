@@ -1,0 +1,29 @@
+import Link from "next/link";
+import { sql } from "@/lib/db";
+import { EmployeeForm } from "../employee-form";
+import { formOptions } from "../options";
+
+export const dynamic = "force-dynamic";
+
+export default async function NewEmployee({ searchParams }: { searchParams: Promise<{ store?: string }> }) {
+  const { store = "" } = await searchParams;
+  const { stores, shifts } = await formOptions();
+  // Suggest the next employee number (E0001, E0002, ...).
+  const [{ next }] = await sql<{ next: number }[]>`
+    select coalesce(max(substring(employee_no from '^E(\\d+)$')::int), 0) + 1 as next from employees`;
+  return (
+    <>
+      <Link href="/employees" className="muted">← Employees</Link>
+      <div className="head"><h1>Add employee</h1></div>
+      {stores.length === 0 ? (
+        <p className="notice">Add a store first on the <Link className="link" href="/settings">Stores &amp; shifts</Link> page.</p>
+      ) : (
+        <EmployeeForm
+          stores={stores}
+          shifts={shifts}
+          initial={{ employee_no: `E${String(next).padStart(4, "0")}`, store_id: store, rate_type: "daily", hours_per_day: "8", active: "1", rest_days: ["0"] }}
+        />
+      )}
+    </>
+  );
+}

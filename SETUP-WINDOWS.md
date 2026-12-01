@@ -13,7 +13,8 @@ Takes about 15 minutes. You need internet. The database is a free Supabase proje
    1. `supabase/migrations/0001_init.sql`
    2. `supabase/migrations/0002_manual_punches.sql`
    3. `supabase/migrations/0003_accounts.sql`
-   4. `supabase/seed.sql` (demo data: 15 stores and 80 employees. Skip this file if you want to start empty.)
+   4. `supabase/migrations/0004_employee_profiles.sql`
+   5. `supabase/seed.sql` (demo data: 15 stores and 80 employees. Skip this file if you want to start empty.)
 4. Click **Connect** at the top of the page. Under **Transaction pooler**, copy the URI. It looks like
    `postgresql://postgres.xxxx:[YOUR-PASSWORD]@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres`
 
@@ -58,7 +59,7 @@ npm run dev
 ```
 
 ## Updating to the latest version
-1. Run any new SQL file in `supabase/migrations` (for example `0003_accounts.sql`) in Supabase's **SQL Editor**, once.
+1. Run any new SQL file in `supabase/migrations` (for example `0004_employee_profiles.sql`) in Supabase's **SQL Editor**, once.
 2. In PowerShell:
 ```powershell
 cd $HOME\Documents\mb-attendance-payroll

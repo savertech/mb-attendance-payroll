@@ -45,6 +45,7 @@ Not yet built: store and employee admin screens (add/edit via the Supabase table
 - **Network, LAN pull** (`scripts/zk-pull.mjs`): for devices without Cloud Server. On a PC on the store network run `node scripts/zk-pull.mjs <device-ip>`; it saves an attlog file to upload on `/import`. Untested against real hardware yet.
 - Note: ADMS devices are identified by serial number only (how the protocol works), so only registered serials are accepted.
 
+- Admins can **delete a device** on the Devices page (with a confirm step). The punches it recorded are kept, so attendance and payroll don't change; a deleted network device is refused until registered again, and a deleted store time clock must be set up again.
 ## User accounts
 - Sign in with a username and password. Run `supabase/migrations/0003_accounts.sql`.
 - **First sign-in**: username `admin` with the `ADMIN_PASSWORD` from `.env.local` creates the first admin account. After that `ADMIN_PASSWORD` is not used; the admin changes their password under *My account* (click your name, top right).

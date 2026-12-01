@@ -2,6 +2,8 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { fmtTime } from "../format";
+import { currentAccount } from "@/lib/accounts";
+import { DeleteDevice } from "./delete-button";
 
 export const dynamic = "force-dynamic";
 
@@ -21,8 +23,9 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "your-server";
   const stores = await sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`;
-  const devices = await sql<{ serial_no: string; vendor: string | null; store: string; last_seen_at: Date | null; punches: number }[]>`
-    select d.serial_no, d.vendor, s.name as store, d.last_seen_at,
+  const isAdmin = (await currentAccount())?.role === "admin";
+  const devices = await sql<{ id: string; serial_no: string; vendor: string | null; store: string; last_seen_at: Date | null; punches: number }[]>`
+    select d.id, d.serial_no, d.vendor, s.name as store, d.last_seen_at,
            (select count(*)::int from punches p where p.device_id = d.id) as punches
     from devices d join stores s on s.id = d.store_id order by s.name, d.serial_no`;
   const [hostname, port] = host.split(":");
@@ -49,8 +52,9 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
       </section>
       <div className="table-wrap">
         <table>
-          <thead><tr><th>Serial</th><th>Type</th><th>Store</th><th>Last seen</th><th className="num">Punches</th></tr></thead>
+          <thead><tr><th>Serial</th><th>Type</th><th>Store</th><th>Last seen</th><th className="num">Punches</th>{isAdmin && <th className="num"><span className="sr-only">Actions</span></th>}</tr></thead>
           <tbody>
+            {devices.length === 0 && <tr><td colSpan={isAdmin ? 6 : 5} className="muted">No devices yet.</td></tr>}
             {devices.map((d) => (
               <tr key={d.serial_no}>
                 <td>{d.serial_no}</td>
@@ -58,6 +62,7 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
                 <td>{d.store}</td>
                 <td>{d.last_seen_at ? `${new Date(d.last_seen_at).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "Asia/Manila" })} ${fmtTime(new Date(d.last_seen_at))}` : "Never"}</td>
                 <td className="num">{d.punches}</td>
+                {isAdmin && <td className="num"><DeleteDevice id={d.id} serial={d.serial_no} punches={d.punches} /></td>}
               </tr>
             ))}
           </tbody>

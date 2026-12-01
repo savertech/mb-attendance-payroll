@@ -4,8 +4,8 @@ import { peso } from "../format";
 
 export const dynamic = "force-dynamic";
 
-export default async function Employees({ searchParams }: { searchParams: Promise<{ q?: string; store?: string; status?: string }> }) {
-  const { q = "", store = "", status = "active" } = await searchParams;
+export default async function Employees({ searchParams }: { searchParams: Promise<{ q?: string; store?: string; status?: string; msg?: string }> }) {
+  const { q = "", store = "", status = "active", msg } = await searchParams;
   const stores = await sql<{ id: string; name: string }[]>`select id, name from stores order by name`;
   const like = `%${q.trim()}%`;
   const rows = await sql<{ id: string; employee_no: string; name: string; position: string | null; store: string; rate_type: string; rate: string; device_user_id: string | null; active: boolean; shift: string | null }[]>`
@@ -25,6 +25,7 @@ export default async function Employees({ searchParams }: { searchParams: Promis
         <span className="muted">{rows.length} shown</span>
         <Link href="/employees/new" className="button">Add employee</Link>
       </div>
+      {msg && <p className="notice">{msg}</p>}
       <form className="toolbar">
         <label>Search<input name="q" defaultValue={q} placeholder="Name, employee no., device ID, position" /></label>
         <label>Store

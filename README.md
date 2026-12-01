@@ -56,6 +56,7 @@ Not yet built: store and employee admin screens (add/edit via the Supabase table
 - Profile: personal details (birth date, mobile, email, address, emergency contact), employment (employee no., position, store, shift, rest days, date hired, biometric device ID, status / separation date), pay (daily or hourly rate, hours per day, minimum-wage-earner flag) and government IDs (SSS, PhilHealth, Pag-IBIG, TIN), plus notes.
 - Setting a device ID links punches already received under that ID. Duplicate employee numbers or device IDs are refused.
 - **Stores & shifts** page: add or edit stores (code, name, area, late grace, minimum OT, open/closed) and shifts (start, end, break; an end before the start is a night shift).
+- **Delete employee** (admins only, bottom of the profile): type the employee no. to confirm. Refused if the person has payroll or cash advance records, which must be kept; set them to Separated / inactive instead. Deleting removes the profile, schedule and attendance summaries; raw clock-in records are kept but unlinked.
 - Run `supabase/migrations/0004_employee_profiles.sql`.
 
 ## Staff scheduling

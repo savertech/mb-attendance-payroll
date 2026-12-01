@@ -4,6 +4,8 @@ import { sql } from "@/lib/db";
 import type { FormValues } from "@/lib/employee-form";
 import { EmployeeForm } from "../employee-form";
 import { formOptions } from "../options";
+import { DeleteEmployee } from "../delete-form";
+import { currentAccount } from "@/lib/accounts";
 
 export const dynamic = "force-dynamic";
 
@@ -25,10 +27,13 @@ export default async function EditEmployee({ params, searchParams }: { params: P
     else if (typeof v === "boolean") initial[k] = v ? "1" : "0";
     else initial[k] = v == null ? "" : String(v);
   }
-  const [stats] = await sql<{ punches: number; last: Date | null; has_pin: boolean }[]>`
+  const me = await currentAccount();
+  const [stats] = await sql<{ punches: number; last: Date | null; has_pin: boolean; payroll: number; advances: number }[]>`
     select (select count(*)::int from punches where employee_id = ${id}) as punches,
            (select max(punched_at) from punches where employee_id = ${id}) as last,
-           (select pin_hash is not null from employees where id = ${id}) as has_pin`;
+           (select pin_hash is not null from employees where id = ${id}) as has_pin,
+           (select count(*)::int from payroll_items where employee_id = ${id}) as payroll,
+           (select count(*)::int from cash_advances where employee_id = ${id}) as advances`;
   return (
     <>
       <Link href="/employees" className="muted">← Employees</Link>
@@ -42,6 +47,15 @@ export default async function EditEmployee({ params, searchParams }: { params: P
       </div>
       {saved && <p className="notice">Saved.</p>}
       <EmployeeForm id={id} initial={initial} stores={stores} shifts={shifts} />
+      {me?.role === "admin" && (
+        <DeleteEmployee
+          id={id}
+          employeeNo={String(e.employee_no)}
+          blocked={stats.payroll > 0 || stats.advances > 0
+            ? `Can't delete: this employee appears in ${stats.payroll} payroll record(s) and ${stats.advances} cash advance(s), which must be kept. Set their status to Separated / inactive instead.`
+            : null}
+        />
+      )}
     </>
   );
 }

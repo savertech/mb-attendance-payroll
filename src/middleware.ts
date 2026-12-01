@@ -15,6 +15,13 @@ export async function middleware(req: NextRequest) {
       url.search = "";
       return NextResponse.redirect(url);
     }
+    // Supervisors only build schedules.
+    if (account.role === "supervisor" && !/^\/(schedule|account|logout)(\/|$)/.test(path)) {
+      const url = req.nextUrl.clone();
+      url.pathname = "/schedule";
+      url.search = "";
+      return NextResponse.redirect(url);
+    }
     return NextResponse.next();
   }
   const url = req.nextUrl.clone();

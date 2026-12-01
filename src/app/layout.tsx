@@ -13,9 +13,15 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <header className="top">
           <Link href="/" className="brand">MB Attendance</Link>
           {user && (<>
+          {user.role === "supervisor" ? (
+          <nav>
+            <Link href="/schedule">Schedule</Link>
+          </nav>
+          ) : (
           <nav>
             <Link href="/">Dashboard</Link>
             <Link href="/employees">Employees</Link>
+            <Link href="/schedule">Schedule</Link>
             <Link href="/payroll">Payroll</Link>
             <Link href="/overtime">Overtime</Link>
             <Link href="/cash-advances">Cash advances</Link>
@@ -24,6 +30,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <Link href="/settings">Stores &amp; shifts</Link>
             {user.role === "admin" && <Link href="/accounts">Accounts</Link>}
           </nav>
+          )}
           <div className="logout">
             <Link href="/account" className="muted">{user.displayName}</Link>
             <form action="/logout" method="post"><button type="submit" className="secondary">Sign out</button></form>

@@ -57,3 +57,9 @@ Not yet built: store and employee admin screens (add/edit via the Supabase table
 - Setting a device ID links punches already received under that ID. Duplicate employee numbers or device IDs are refused.
 - **Stores & shifts** page: add or edit stores (code, name, area, late grace, minimum OT, open/closed) and shifts (start, end, break; an end before the start is a night shift).
 - Run `supabase/migrations/0004_employee_profiles.sql`.
+
+## Staff scheduling
+- **Schedule** page: a weekly roster per store (Monday–Sunday). Each cell is *Default* (the employee's usual shift / rest day), a specific shift, or *Day off*. Highlighted cells differ from the default. Holidays show in the header, the footer counts people per shift each day. **Copy last week**, previous/next week, and **Print / save as PDF**.
+- The roster drives everything: the live dashboard (late / not in / day off) and payroll (lateness, undertime, rest-day pay) use the scheduled shift for that date.
+- **Scheduling supervisor** role (Accounts page): can only open the Schedule page, and only for the stores assigned to them. Admins and users can schedule every store.
+- Run `supabase/migrations/0005_scheduling.sql`.

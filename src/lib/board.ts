@@ -7,9 +7,10 @@ export interface BoardEmployee {
   id: string;
   name: string;
   storeId: string;
-  shift: Shift | null; // null = no shift assigned
-  restDays: number[]; // 0 = Sunday
-  offDates: string[]; // schedule overrides that make a date a day off
+  shift: Shift | null; // default shift; null = no fixed shift
+  restDays: number[]; // default rest days, 0 = Sunday
+  /** Roster entries by date: a shift, or null for a scheduled day off. Overrides the defaults. */
+  schedule?: Record<string, Shift | null>;
   punches: Date[];
 }
 
@@ -33,26 +34,31 @@ function addDays(date: string, n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function isOff(e: BoardEmployee, date: string): boolean {
+/** The shift an employee works on a date: roster entry first, then default shift unless it's a rest day. */
+export function shiftOn(e: Pick<BoardEmployee, "shift" | "restDays" | "schedule">, date: string): Shift | null {
+  if (e.schedule && date in e.schedule) return e.schedule[date];
   const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
-  return e.restDays.includes(dow) || e.offDates.includes(date);
+  return e.restDays.includes(dow) ? null : e.shift;
 }
 
 export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): BoardRow {
   const today = manilaDate(now);
   const base = { id: e.id, name: e.name, storeId: e.storeId, timeIn: null, timeOut: null, lateMinutes: 0 };
-  if (!e.shift) return { ...base, status: "day_off", businessDate: today, shiftLabel: "No shift" };
-  const shift = e.shift;
-  const label = `${shift.start}–${shift.end}`;
 
   // An overnight shift that started yesterday may still be running.
   let date = today;
+  let shift = shiftOn(e, today);
   const y = addDays(today, -1);
-  const yb = shiftBounds(y, shift);
-  if (!isOff(e, y) && now.getTime() <= yb.end.getTime() + 8 * 60 * MIN && yb.end > yb.start && shift.end <= shift.start) {
-    if (punchesForShift(y, shift, e.punches).length > 0) date = y;
+  const ys = shiftOn(e, y);
+  if (ys && ys.end <= ys.start) {
+    const yb = shiftBounds(y, ys);
+    if (now.getTime() <= yb.end.getTime() + 8 * 60 * MIN && punchesForShift(y, ys, e.punches).length > 0) {
+      date = y;
+      shift = ys;
+    }
   }
-  if (isOff(e, date)) return { ...base, status: "day_off", businessDate: date, shiftLabel: "Day off" };
+  if (!shift) return { ...base, status: "day_off", businessDate: date, shiftLabel: e.shift || e.schedule?.[date] === null ? "Day off" : "No shift" };
+  const label = `${shift.start}–${shift.end}`;
 
   const { start, end } = shiftBounds(date, shift);
   const ps = punchesForShift(date, shift, e.punches.filter((p) => p <= now)).sort((a, b) => a.getTime() - b.getTime());

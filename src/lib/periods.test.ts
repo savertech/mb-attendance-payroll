@@ -16,3 +16,13 @@ describe("periodFor", () => {
     expect(datesBetween("2026-12-30", "2027-01-02")).toEqual(["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"]);
   });
 });
+
+import { mondayOf, weekDates } from "./week";
+describe("week", () => {
+  it("monday of any day", () => {
+    expect(mondayOf("2026-12-01")).toBe("2026-11-30"); // Tuesday
+    expect(mondayOf("2026-12-06")).toBe("2026-11-30"); // Sunday
+    expect(mondayOf("2026-11-30")).toBe("2026-11-30");
+    expect(weekDates("2026-12-28")).toEqual(["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"]);
+  });
+});

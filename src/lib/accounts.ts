@@ -3,11 +3,14 @@ import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { sql } from "./db";
 import { safeEqual, SESSION_COOKIE, verifySession } from "./session";
 
+export type Role = "admin" | "user" | "supervisor";
+export const parseRole = (v: unknown): Role => (v === "admin" || v === "supervisor" ? v : "user");
+
 export interface Account {
   id: string;
   username: string;
   displayName: string;
-  role: "admin" | "user";
+  role: Role;
   mustChangePassword: boolean;
   sessionVersion: number;
 }
@@ -38,7 +41,7 @@ export function passwordProblem(pw: string, username?: string): string | null {
 
 export const validUsername = (u: string) => /^[a-zA-Z0-9._-]{3,32}$/.test(u);
 
-const toAccount = (r: { id: string; username: string; display_name: string; role: "admin" | "user"; must_change_password: boolean; session_version: number }): Account => ({
+const toAccount = (r: { id: string; username: string; display_name: string; role: Role; must_change_password: boolean; session_version: number }): Account => ({
   id: r.id, username: r.username, displayName: r.display_name, role: r.role, mustChangePassword: r.must_change_password, sessionVersion: r.session_version,
 });
 
@@ -113,17 +116,22 @@ export async function changePassword(accountId: string, current: string, next: s
   return { ok: true, version: u.session_version };
 }
 
-export async function createAccount(input: { username: string; displayName: string; role: "admin" | "user"; password: string }) {
+export async function createAccount(input: { username: string; displayName: string; role: Role; password: string; storeIds?: string[] }) {
   const username = input.username.trim();
   if (!validUsername(username)) throw new Error("Username: 3-32 letters, numbers, dots, dashes or underscores.");
   if (!input.displayName.trim()) throw new Error("Enter the person's name.");
   const problem = passwordProblem(input.password, username);
   if (problem) throw new Error(problem);
+  if (input.role === "supervisor" && !input.storeIds?.length) throw new Error("Pick at least one store for a supervisor.");
   const res = await sql`
     insert into accounts (username, display_name, password_hash, role, must_change_password)
     values (${username}, ${input.displayName.trim()}, ${hashPassword(input.password)}, ${input.role}, true)
     on conflict do nothing returning id`;
   if (res.length === 0) throw new Error(`Username "${username}" is already taken.`);
+  if (input.role === "supervisor" && input.storeIds?.length) {
+    const id = (res[0] as unknown as { id: string }).id;
+    await sql`insert into account_stores ${sql(input.storeIds.map((store_id) => ({ account_id: id, store_id })))}`;
+  }
 }
 
 /** Admin sets a temporary password; the user must change it at next sign-in. */
@@ -147,7 +155,20 @@ export async function setActive(actor: Account, accountId: string, active: boole
   await sql`update accounts set active = ${active}, session_version = session_version + ${active ? 0 : 1} where id = ${accountId}`;
 }
 
-export async function setRole(actor: Account, accountId: string, role: "admin" | "user") {
+export async function setRole(actor: Account, accountId: string, role: Role, storeIds: string[] = []) {
   if (actor.id === accountId && role !== "admin") throw new Error("You can't remove your own admin role.");
-  await sql`update accounts set role = ${role} where id = ${accountId}`;
+  await sql.begin(async (tx) => {
+    await tx`update accounts set role = ${role}, session_version = session_version + ${role === "admin" ? 0 : 1} where id = ${accountId}`;
+    await tx`delete from account_stores where account_id = ${accountId}`;
+    if (role === "supervisor" && storeIds.length) {
+      await tx`insert into account_stores ${tx(storeIds.map((store_id) => ({ account_id: accountId, store_id })))}`;
+    }
+  });
+}
+
+/** Stores this account may schedule: null means all stores. */
+export async function scheduleStores(a: Account): Promise<string[] | null> {
+  if (a.role !== "supervisor") return null;
+  const rows = await sql<{ store_id: string }[]>`select store_id from account_stores where account_id = ${a.id}`;
+  return rows.map((r) => r.store_id);
 }

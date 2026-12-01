@@ -110,3 +110,20 @@ input.xs { width: 72px; }
 label.mini { flex-direction: row; align-items: center; gap: 4px; }
 h3 { font-size: 14px; margin: 8px 0 0; }
 .grid-form input[type=checkbox] { width: auto; }
+.multi { min-width: 180px; }
+.button-secondary { display: inline-block; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); }
+.roster th, .roster td { vertical-align: top; }
+.roster select { font-size: 12px; padding: 3px; max-width: 128px; }
+.roster th, .roster td { padding: 8px 6px; }
+.roster td.cell.off { background: var(--chip); }
+.roster td.cell.changed { box-shadow: inset 3px 0 0 var(--accent); }
+.roster th.today { color: var(--accent); }
+.roster .holiday { font-size: 11px; font-weight: 400; color: var(--warn); max-width: 140px; white-space: normal; }
+.roster tfoot td { font-size: 12px; color: var(--muted); }
+.print-only { display: none; }
+@media print {
+  .print-only { display: block; }
+  .roster td span.print-only { display: inline; }
+  .roster select { display: none; }
+  .table-wrap { border: 0; overflow: visible; }
+}

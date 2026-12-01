@@ -1,0 +1,209 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { sql } from "@/lib/db";
+import { currentAccount, scheduleStores } from "@/lib/accounts";
+import { addDays, isDate, mondayOf, weekDates } from "@/lib/week";
+import { manilaDate } from "@/lib/attendance";
+import { PrintButton } from "../payroll/[id]/payslip/[employeeId]/print-button";
+
+export const dynamic = "force-dynamic";
+
+const uuid = /^[0-9a-f-]{36}$/i;
+const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+async function allowedStore(storeId: string) {
+  const me = await currentAccount();
+  if (!me) redirect("/login");
+  const allowed = await scheduleStores(me);
+  if (!uuid.test(storeId) || (allowed && !allowed.includes(storeId))) redirect("/schedule?error=" + encodeURIComponent("You can't schedule that store."));
+  return me;
+}
+
+async function save(fd: FormData) {
+  "use server";
+  const storeId = String(fd.get("store_id"));
+  const week = String(fd.get("week"));
+  const me = await allowedStore(storeId);
+  if (!isDate(week)) redirect("/schedule");
+  const dates = new Set(weekDates(mondayOf(week)));
+  const emps = new Set((await sql<{ id: string }[]>`select id from employees where store_id = ${storeId} and active`).map((e) => e.id));
+  const shifts = new Set((await sql<{ id: string }[]>`select id from shifts`).map((s) => s.id));
+  let changed = 0;
+  await sql.begin(async (tx) => {
+    for (const [k, raw] of fd.entries()) {
+      const m = /^c_([0-9a-f-]{36})_(\d{4}-\d{2}-\d{2})$/i.exec(k);
+      if (!m || !emps.has(m[1]) || !dates.has(m[2])) continue;
+      const v = String(raw), prev = String(fd.get(`p_${m[1]}_${m[2]}`) ?? "");
+      if (v === prev) continue;
+      changed++;
+      if (v === "") {
+        await tx`delete from schedule_overrides where employee_id = ${m[1]} and work_date = ${m[2]}`;
+      } else if (v === "off" || shifts.has(v)) {
+        const shift = v === "off" ? null : v;
+        await tx`
+          insert into schedule_overrides (employee_id, work_date, shift_id, updated_by, updated_at)
+          values (${m[1]}, ${m[2]}, ${shift}, ${me.username}, now())
+          on conflict (employee_id, work_date) do update set shift_id = excluded.shift_id, updated_by = excluded.updated_by, updated_at = now()`;
+      }
+    }
+  });
+  redirect(`/schedule?store=${storeId}&week=${week}&msg=${encodeURIComponent(changed ? `Schedule saved (${changed} change${changed === 1 ? "" : "s"}).` : "No changes.")}`);
+}
+
+async function copyLastWeek(fd: FormData) {
+  "use server";
+  const storeId = String(fd.get("store_id"));
+  const week = String(fd.get("week"));
+  const me = await allowedStore(storeId);
+  if (!isDate(week)) redirect("/schedule");
+  const monday = mondayOf(week);
+  const res = await sql.begin(async (tx) => {
+    await tx`
+      delete from schedule_overrides o using employees e
+      where o.employee_id = e.id and e.store_id = ${storeId} and o.work_date between ${monday} and ${addDays(monday, 6)}`;
+    return tx`
+      insert into schedule_overrides (employee_id, work_date, shift_id, updated_by, updated_at)
+      select o.employee_id, o.work_date + 7, o.shift_id, ${me.username}, now()
+      from schedule_overrides o join employees e on e.id = o.employee_id
+      where e.store_id = ${storeId} and e.active and o.work_date between ${addDays(monday, -7)} and ${addDays(monday, -1)}
+      returning 1`;
+  });
+  redirect(`/schedule?store=${storeId}&week=${week}&msg=${encodeURIComponent(`Copied ${res.length} entries from last week.`)}`);
+}
+
+export default async function Schedule({ searchParams }: { searchParams: Promise<{ store?: string; week?: string; msg?: string; error?: string }> }) {
+  const sp = await searchParams;
+  const me = await currentAccount();
+  if (!me) redirect("/login");
+  const allowed = await scheduleStores(me);
+  const stores = await sql<{ id: string; name: string }[]>`
+    select id, name from stores where active ${allowed ? sql`and id = any(${allowed}::uuid[])` : sql``} order by name`;
+  if (stores.length === 0) {
+    return <><div className="head"><h1>Schedule</h1></div><p className="notice">No stores are assigned to your account yet. Ask an admin to add your stores on the Accounts page.</p></>;
+  }
+  const store = stores.find((s) => s.id === sp.store) ?? stores[0];
+  const today = manilaDate(new Date());
+  const monday = mondayOf(isDate(sp.week) ? sp.week : today);
+  const dates = weekDates(monday);
+
+  const shifts = await sql<{ id: string; name: string; start_time: string; end_time: string }[]>`
+    select id, name, to_char(start_time, 'HH24:MI') as start_time, to_char(end_time, 'HH24:MI') as end_time
+    from shifts where active order by start_time`;
+  const emps = await sql<{ id: string; name: string; position: string | null; shift_id: string | null; rest_days: number[] }[]>`
+    select id, last_name || ', ' || first_name as name, position, shift_id, rest_days
+    from employees where store_id = ${store.id} and active order by last_name, first_name`;
+  const ids = emps.map((e) => e.id);
+  const overrides = ids.length
+    ? await sql<{ employee_id: string; work_date: string; shift_id: string | null }[]>`
+        select employee_id, work_date::text, shift_id from schedule_overrides
+        where employee_id = any(${ids}::uuid[]) and work_date between ${dates[0]} and ${dates[6]}`
+    : [];
+  const holidays = await sql<{ holiday_date: string; name: string }[]>`
+    select holiday_date::text, name from holidays where holiday_date between ${dates[0]} and ${dates[6]} and (store_id is null or store_id = ${store.id})`;
+  const shiftName = new Map(shifts.map((s) => [s.id, s.name]));
+  const shiftLabel = (id: string | null) => (id ? `${shiftName.get(id) ?? "Shift"}` : "Day off");
+  const ov = new Map(overrides.map((o) => [`${o.employee_id}_${o.work_date}`, o.shift_id]));
+
+  // Effective schedule for counts and colouring.
+  const effective = (e: (typeof emps)[number], d: string): string | null => {
+    const k = `${e.id}_${d}`;
+    if (ov.has(k)) return ov.get(k)!;
+    return e.rest_days.includes(new Date(`${d}T00:00:00Z`).getUTCDay()) ? null : e.shift_id;
+  };
+  const counts = dates.map((d) => {
+    const c = new Map<string, number>();
+    for (const e of emps) {
+      const s = effective(e, d);
+      if (s) c.set(s, (c.get(s) ?? 0) + 1);
+    }
+    return c;
+  });
+  const fmt = (d: string) => {
+    const x = new Date(`${d}T00:00:00Z`);
+    return `${DAY[x.getUTCDay()]} ${x.toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" })}`;
+  };
+  const q = (week: string) => `/schedule?store=${store.id}&week=${week}`;
+
+  return (
+    <>
+      <div className="head no-print">
+        <h1>Schedule</h1>
+        <span className="muted">Pick a shift or Day off for each person. “Default” follows the employee&apos;s usual shift and rest days.</span>
+      </div>
+      <h1 className="print-only">{store.name} schedule, week of {fmt(dates[0])}</h1>
+      {sp.msg && <p className="notice no-print">{sp.msg}</p>}
+      {sp.error && <p className="notice error no-print">{sp.error}</p>}
+      <div className="toolbar no-print">
+        <form className="inline">
+          <select name="store" defaultValue={store.id} aria-label="Store">{stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+          <input type="hidden" name="week" value={monday} />
+          <button type="submit" className="secondary">Show</button>
+        </form>
+        <Link className="button-secondary" href={q(addDays(monday, -7))}>← Previous week</Link>
+        <b>{fmt(dates[0])} – {fmt(dates[6])}</b>
+        <Link className="button-secondary" href={q(addDays(monday, 7))}>Next week →</Link>
+        {monday !== mondayOf(today) && <Link className="link" href={q(mondayOf(today))}>This week</Link>}
+        <form action={copyLastWeek} className="inline">
+          <input type="hidden" name="store_id" value={store.id} /><input type="hidden" name="week" value={monday} />
+          <button type="submit" className="secondary">Copy last week</button>
+        </form>
+        <PrintButton />
+      </div>
+
+      {emps.length === 0 ? <p className="notice">No active employees in this store.</p> : (
+        <form action={save}>
+          <input type="hidden" name="store_id" value={store.id} /><input type="hidden" name="week" value={monday} />
+          <div className="table-wrap">
+            <table className="roster">
+              <thead>
+                <tr>
+                  <th>Employee</th>
+                  {dates.map((d) => {
+                    const h = holidays.find((x) => x.holiday_date === d);
+                    return <th key={d} className={d === today ? "today" : ""}>{fmt(d)}{h && <div className="holiday" title={h.name}>{h.name}</div>}</th>;
+                  })}
+                </tr>
+              </thead>
+              <tbody>
+                {emps.map((e) => (
+                  <tr key={e.id}>
+                    <td>{e.name}{e.position && <div className="muted">{e.position}</div>}</td>
+                    {dates.map((d) => {
+                      const k = `${e.id}_${d}`;
+                      const cur = ov.has(k) ? (ov.get(k) ?? "off") : "";
+                      const eff = effective(e, d);
+                      const defaultOff = e.rest_days.includes(new Date(`${d}T00:00:00Z`).getUTCDay()) || !e.shift_id;
+                      return (
+                        <td key={d} className={`cell ${eff ? "work" : "off"} ${cur ? "changed" : ""}`}>
+                          <input type="hidden" name={`p_${k}`} value={cur} />
+                          <select name={`c_${k}`} defaultValue={cur} aria-label={`${e.name} ${d}`} className="no-print">
+                            <option value="">Default ({defaultOff ? "Day off" : shiftLabel(e.shift_id)})</option>
+                            {shifts.map((s) => <option key={s.id} value={s.id}>{s.name} {s.start_time}–{s.end_time}</option>)}
+                            <option value="off">Day off</option>
+                          </select>
+                          <span className="print-only">{shiftLabel(eff)}</span>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>On duty</td>
+                  {counts.map((c, i) => (
+                    <td key={i}>{shifts.filter((s) => c.get(s.id)).map((s) => <div key={s.id}>{s.name}: {c.get(s.id)}</div>)}{c.size === 0 && "—"}</td>
+                  ))}
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <div className="toolbar no-print" style={{ marginTop: 12 }}>
+            <button type="submit">Save schedule</button>
+            <span className="muted">Highlighted cells differ from the employee&apos;s default. If payroll for these dates was already computed, recompute it.</span>
+          </div>
+        </form>
+      )}
+    </>
+  );
+}

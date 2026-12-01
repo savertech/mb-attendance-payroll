@@ -45,7 +45,7 @@ export default async function Home() {
                   {on.map((r) => (
                     <li key={r.id}>
                       <span className="who">{r.name}</span>
-                      <span className="shift">{r.shiftName ? `${r.shiftName} ` : ""}{r.shiftLabel}{r.lateMinutes > 0 && <span className="chip warn">late {r.lateMinutes}m</span>}</span>
+                      <span className="shift">{r.lateMinutes > 0 && <span className="chip warn">late {r.lateMinutes}m</span>}{r.shiftName ? `${r.shiftName} ` : ""}{r.shiftLabel}</span>
                     </li>
                   ))}
                 </ul>

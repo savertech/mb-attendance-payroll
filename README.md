@@ -28,7 +28,7 @@ Multi-store attendance and payroll for Philippine stores. Stack: Next.js + Supab
 - `/payroll`: open a cutoff (1st-15th or 16th-end), compute it from punches, schedules, approved OT, holidays, cash advances and deductions, then finalize. Finalizing locks the period and reduces cash advance balances.
 - Payslips per employee, printable or savable as PDF.
 - `/overtime`: approve or reject time worked past shift end (only approved minutes are paid).
-- `/cash-advances`: add advances with a per-cutoff installment.
+- Payroll > **Cash advances** (`/payroll/cash-advances`): add advances with a per-cutoff installment.
 
 Not yet built: store and employee admin screens (add/edit via the Supabase table editor for now), per-store manager logins, holiday editor, exports for SSS/PhilHealth/Pag-IBIG reports.
 

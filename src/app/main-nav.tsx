@@ -8,10 +8,9 @@ const ALL: Item[] = [
   { href: "/", label: "Dashboard", also: ["/stores"] }, // store pages open from the dashboard cards
   { href: "/employees", label: "Employees" },
   { href: "/schedule", label: "Schedule" },
-  { href: "/payroll", label: "Payroll" },
+  { href: "/payroll", label: "Payroll", also: ["/cash-advances"] },
   { href: "/overtime", label: "Overtime" },
   { href: "/reports", label: "Reports" },
-  { href: "/cash-advances", label: "Cash advances" },
   { href: "/import", label: "Import" },
   { href: "/devices", label: "Devices" },
   { href: "/settings", label: "Stores & shifts" },

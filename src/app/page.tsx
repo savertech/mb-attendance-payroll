@@ -22,12 +22,12 @@ export default async function Home() {
       </div>
 
       <section className="kpis">
-        <div className="kpi"><span>On duty now</span><b>{total("onDuty")}</b></div>
-        <div className="kpi"><span>Clocked out</span><b>{total("clockedOut")}</b></div>
-        <div className="kpi warn"><span>Late today</span><b>{total("lateToday")}</b></div>
-        <div className="kpi bad"><span>Not in yet</span><b>{total("lateNotIn")}</b></div>
-        <div className="kpi bad"><span>Absent</span><b>{total("absent")}</b></div>
         <div className="kpi"><span>Employees</span><b>{total("headcount")}</b></div>
+        <div className="kpi"><span>On duty now</span><b>{total("onDuty")}</b></div>
+        <div className="kpi warn"><span>Late today</span><b>{total("lateToday")}</b></div>
+        <div className="kpi bad"><span>Absent</span><b>{total("absent")}</b></div>
+        <div className="kpi bad"><span>Not in yet</span><b>{total("lateNotIn")}</b></div>
+        <div className="kpi"><span>Clocked out</span><b>{total("clockedOut")}</b></div>
       </section>
 
       <section className="grid">

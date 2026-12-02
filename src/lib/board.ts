@@ -58,7 +58,14 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
       shift = ys;
     }
   }
-  if (!shift) return { ...base, shiftName: null, status: "day_off", businessDate: date, shiftLabel: e.shift || e.schedule?.[date] === null ? "Day off" : "No shift" };
+  if (!shift) {
+    const offLabel = e.shift || e.schedule?.[date] === null ? "Day off" : "No shift";
+    // Someone with no shift (or on a day off) who clocked in today is still at work: count them.
+    const ps = e.punches.filter((p) => p <= now && manilaDate(p) === today).sort((a, b) => a.getTime() - b.getTime());
+    if (ps.length === 0) return { ...base, shiftName: null, status: "day_off", businessDate: date, shiftLabel: offLabel };
+    const onDuty = ps.length % 2 === 1;
+    return { ...base, shiftName: null, status: onDuty ? "on_duty" : "clocked_out", businessDate: today, shiftLabel: offLabel, timeIn: ps[0], timeOut: onDuty ? null : ps[ps.length - 1] };
+  }
   const label = `${shift.start}–${shift.end}`;
   const shiftName = shift.name ?? null;
 

@@ -37,7 +37,8 @@ export default async function Home() {
               <b>{s.name}</b>
               <span className="muted">{s.area ?? s.code}</span>
             </div>
-            <div className="big">{s.onDuty}<small> / {s.headcount - s.dayOff} on duty</small></div>
+            <div className="big">{s.onDuty}<small> on duty of {s.headcount - s.dayOff} working today</small></div>
+            <p className="muted staff">{s.headcount} staff total{s.dayOff > 0 ? ` · ${s.dayOff} day off` : ""}</p>
             {(() => {
               const on = rows.filter((r) => r.storeId === s.id && r.status === "on_duty").sort((a, b) => (a.shiftLabel + a.name).localeCompare(b.shiftLabel + b.name));
               return on.length > 0 ? (
@@ -56,7 +57,6 @@ export default async function Home() {
               {s.lateNotIn > 0 && <span className="chip bad">{s.lateNotIn} not in</span>}
               {s.absent > 0 && <span className="chip bad">{s.absent} absent</span>}
               {s.clockedOut > 0 && <span className="chip">{s.clockedOut} out</span>}
-              {s.dayOff > 0 && <span className="chip">{s.dayOff} off</span>}
             </div>
           </Link>
         ))}

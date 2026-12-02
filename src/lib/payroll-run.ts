@@ -22,10 +22,11 @@ export async function getPeriod(id: string) {
 }
 
 /** Other deductions for a period: one-offs for this cutoff, plus recurring ones that have started by this cutoff. */
-export function otherDeductionsFor(period: Pick<PeriodRow, "id" | "period_start">) {
+export function otherDeductionsFor(period: Pick<PeriodRow, "id" | "period_start" | "period_end">, opts: { stoppedAfterwards?: boolean } = {}) {
+  // stoppedAfterwards: also count repeating deductions that were stopped after this period ended (they applied to it).
   return sql<{ employee_id: string; name: string; amount: string; remarks: string | null }[]>`
     select d.employee_id, t.name, d.amount::text, d.remarks from employee_deductions d join deduction_types t on t.id = d.deduction_type_id
-    where d.active and (
+    where (d.active ${opts.stoppedAfterwards ? sql`or (d.recurring and d.updated_at >= (${period.period_end}::date + 1)::timestamp at time zone 'Asia/Manila')` : sql``}) and (
       (d.recurring and (d.cutoff_start is null or d.cutoff_start <= ${period.period_start}::date))
       or (not d.recurring and (d.cutoff_start = ${period.period_start}::date or d.period_id = ${period.id})))
     order by d.created_at`;
@@ -42,7 +43,7 @@ export async function staleDeductions(periodId: string): Promise<string[]> {
     sql<{ employee_id: string; name: string; details: { otherDeductions?: { label: string; amount: number; remarks?: string }[] } }[]>`
       select i.employee_id, e.first_name || ' ' || e.last_name as name, i.details
       from payroll_items i join employees e on e.id = i.employee_id where i.period_id = ${periodId}`,
-    otherDeductionsFor(period),
+    otherDeductionsFor(period, { stoppedAfterwards: period.status !== "draft" }),
   ]);
   if (items.length === 0) return [];
   // Compare type, amount and remarks, so edits that keep the total the same are caught too.
@@ -97,7 +98,7 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
     sql<{ id: string; employee_id: string; balance: string; installment: string }[]>`
       select id, employee_id, balance::text, installment::text from cash_advances
       where status = 'active' and balance > 0 order by granted_on`,
-    otherDeductionsFor(period),
+    otherDeductionsFor(period, { stoppedAfterwards: period.status !== "draft" }),
   ]);
 
   // Compute everything in memory first, then write it with a few bulk statements. Writing row by row meant

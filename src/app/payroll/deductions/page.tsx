@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { DeleteDeduction } from "./delete-button";
 import { sql } from "@/lib/db";
 import { manilaDate } from "@/lib/attendance";
 import { currentCutoff, cutoffByStart, cutoffLabel, cutoffOptions, withPayrolls } from "@/lib/deductions";
@@ -13,7 +14,7 @@ type Search = { cutoff?: string; store?: string; msg?: string; err?: string };
 interface Row {
   id: string; employee: string; employee_no: string; store: string; type: string; type_id: string; amount: string;
   recurring: boolean; active: boolean; cutoff_start: string | null; remarks: string | null;
-  added_by: string | null; created_at: Date; period_status: string | null;
+  added_by: string | null; created_at: Date; period_status: string | null; on_final: boolean;
 }
 
 export default async function Deductions({ searchParams }: { searchParams: Promise<Search> }) {
@@ -36,7 +37,9 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
     sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`,
     sql<Row[]>`
       select d.id, e.first_name || ' ' || e.last_name as employee, e.employee_no, s.name as store, t.name as type, d.deduction_type_id as type_id, d.amount::text,
-             d.recurring, d.active, d.cutoff_start::text, d.remarks, a.display_name as added_by, d.created_at, p.status as period_status
+             d.recurring, d.active, d.cutoff_start::text, d.remarks, a.display_name as added_by, d.created_at, p.status as period_status,
+             (d.recurring and exists (select 1 from payroll_periods f where f.status <> 'draft'
+               and (d.cutoff_start is null or f.period_end >= d.cutoff_start))) as on_final
       from employee_deductions d
       join employees e on e.id = d.employee_id join stores s on s.id = e.store_id
       join deduction_types t on t.id = d.deduction_type_id
@@ -153,12 +156,20 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
                             <button type="submit">Save</button>
                           </div>
                         </form>
-                        <form action={removeDeduction}>
-                          <input type="hidden" name="id" value={r.id} />
-                          <input type="hidden" name="back" value={backUrl} />
-                          <button type="submit" className="danger">{r.recurring ? "Stop repeating" : "Remove"}</button>
-                        </form>
+                        {r.recurring && (
+                          <form action={removeDeduction}>
+                            <input type="hidden" name="id" value={r.id} />
+                            <input type="hidden" name="back" value={backUrl} />
+                            <button type="submit" className="danger">Stop repeating</button>
+                          </form>
+                        )}
                       </details>
+                    )}
+                    {!isLocked && !r.on_final && (
+                      <DeleteDeduction id={r.id} back={backUrl} what={`${r.type} ₱${Number(r.amount).toLocaleString("en-PH", { minimumFractionDigits: 2 })} for ${r.employee}`} />
+                    )}
+                    {(isLocked || r.on_final) && (
+                      <span className="muted small-note" title="It is on a finalized payroll. Reopen that payroll to delete it, or stop a repeating deduction instead.">Locked</span>
                     )}
                   </td>
                 </tr>

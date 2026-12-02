@@ -104,3 +104,27 @@ export async function removeDeduction(fd: FormData) {
   revalidatePath(PAGE);
   back(fd, "Deduction removed. Recompute that payroll to apply it.");
 }
+
+/** Delete a deduction for good. Not allowed once it is on a finalized payroll (those payslips must not change). */
+export async function deleteDeduction(fd: FormData) {
+  const me = await currentAccount();
+  if (!me || me.role === "supervisor") redirect("/login");
+  const id = String(fd.get("id") ?? "");
+  if (!UUID.test(id)) back(fd, "Deduction not found.", true);
+  const [d] = await sql<{ recurring: boolean; cutoff_start: string | null; on_final: boolean; type: string; employee: string }[]>`
+    select d.recurring, d.cutoff_start::text, t.name as type, e.first_name || ' ' || e.last_name as employee,
+           exists (select 1 from payroll_periods f where f.status <> 'draft' and (
+             (d.recurring and (d.cutoff_start is null or f.period_end >= d.cutoff_start))
+             or (not d.recurring and f.period_start = d.cutoff_start))) as on_final
+    from employee_deductions d join deduction_types t on t.id = d.deduction_type_id join employees e on e.id = d.employee_id
+    where d.id = ${id}`;
+  if (!d) back(fd, "Deduction not found.", true);
+  if (d.on_final) {
+    back(fd, d.recurring
+      ? "This repeating deduction is already on finalized payslips, so it can't be deleted. Use Edit → Stop repeating instead."
+      : "That cutoff's payroll is finalized, so this deduction can't be deleted. An admin can reopen that payroll first.", true);
+  }
+  await sql`delete from employee_deductions where id = ${id}`;
+  revalidatePath(PAGE);
+  back(fd, `Deleted ${d.type} for ${d.employee}. Recompute that payroll if it was already computed.`);
+}

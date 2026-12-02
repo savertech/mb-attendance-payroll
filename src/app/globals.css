@@ -205,3 +205,5 @@ details.row-edit label { display: flex; flex-direction: column; gap: 4px; }
 .cutoff-form legend { font-weight: 600; padding: 0 4px; }
 .cutoff-form fieldset .small-note { flex-basis: 100%; margin: 0; }
 .cutoff-form label { display: flex; flex-direction: column; gap: 4px; }
+.table-search { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
+.table-search input { width: 100%; max-width: 340px; }

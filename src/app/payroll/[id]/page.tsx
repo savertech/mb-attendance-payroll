@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TableSearch } from "./table-search";
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
@@ -109,8 +110,9 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
         <details className="warnbox"><summary>{warnings.length} item(s) need attention</summary><ul>{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></details>
       )}
 
+      {items.length > 0 && <TableSearch tableId="payroll-items" placeholder="Search employee name or ID" />}
       <div className="table-wrap">
-        <table>
+        <table id="payroll-items">
           <thead><tr>
             <th>Employee</th><th>Store</th><th className="num">Days</th><th className="num">Late (min)</th><th className="num">OT (h)</th>
             <th className="num">Gross</th><th className="num">SSS</th><th className="num">PhilHealth</th><th className="num">Pag-IBIG</th>
@@ -119,7 +121,7 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
           <tbody>
             {items.length === 0 && <tr><td colSpan={14} className="muted">Not computed yet. Press Compute payroll.</td></tr>}
             {items.map((i) => (
-              <tr key={i.employee_id}>
+              <tr key={i.employee_id} data-search={`${i.name} ${i.employee_no} ${i.store}`.toLowerCase()}>
                 <td>{i.name}<div className="muted">{i.employee_no}</div></td>
                 <td>{i.store}</td>
                 <td className="num">{Number(i.days_present)}</td>

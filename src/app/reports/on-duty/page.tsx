@@ -4,7 +4,6 @@ import { manilaDate, manilaTime } from "@/lib/attendance";
 import { hm, MAX_REPORT_DAYS } from "@/lib/reports";
 import { onDutyByDay, type PunchRow } from "@/lib/on-duty-report";
 import { isDate } from "@/lib/week";
-import { fmtTime } from "../../format";
 import { PrintButton } from "../../payroll/[id]/payslip/[employeeId]/print-button";
 import { cutoffs } from "../undertime-overtime/params";
 
@@ -61,30 +60,30 @@ export default async function OnDutyReport({ searchParams }: { searchParams: Pro
         <PrintButton />
       </div>
       <h2 className="report-title">On-Duty Per Day · {storeName} · {from === to ? shortDate(from) : `${shortDate(from)} – ${shortDate(to)}`}</h2>
-      <p className="muted">Everyone who clocked in on each day, from the time clock and device punches. Hours count each in/out pair, so breaks are left out.</p>
+      <p className="muted">Number of employees who clocked in at each store, per day.</p>
       {tooLong && <p className="notice error">Showing the first {MAX_REPORT_DAYS} days only. Pick a shorter range to see the rest.</p>}
       {days.length === 0 && <p className="muted">No one clocked in on {from === to ? "this day" : "these days"}.</p>}
-      {days.map((d) => (
-        <section key={d.date} className="duty-day">
-          <h3>{fmtDate(d.date)} <span className="muted">· {d.entries.length} on duty</span></h3>
-          <div className="table-wrap">
-            <table className="report">
-              <thead><tr><th>Store</th><th>Employee</th><th>Time in</th><th>Time out</th><th className="num">Hours</th></tr></thead>
-              <tbody>
-                {d.entries.map((e) => (
-                  <tr key={e.employeeId}>
-                    <td>{e.store}</td>
-                    <td><b>{e.name}</b> <span className="muted">{e.employeeNo}</span></td>
-                    <td>{fmtTime(e.timeIn)}</td>
-                    <td>{e.stillIn ? <span className="chip">Still on duty</span> : e.timeOut && e.punches % 2 === 0 ? fmtTime(e.timeOut) : <span className="chip warn">No time out</span>}</td>
-                    <td className="num">{e.workedMinutes ? hm(e.workedMinutes) : "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      ))}
+      {days.map((d) => {
+        const counts = new Map<string, number>();
+        for (const e of d.entries) counts.set(e.store, (counts.get(e.store) ?? 0) + 1);
+        const shownStores = store ? stores.filter((s) => s.id === store) : stores;
+        return (
+          <section key={d.date} className="duty-day">
+            <h3>{fmtDate(d.date)} <span className="muted">· {d.entries.length} on duty</span></h3>
+            <div className="table-wrap">
+              <table className="report">
+                <thead><tr><th>Store</th><th className="num">On duty</th></tr></thead>
+                <tbody>
+                  {shownStores.map((s) => (
+                    <tr key={s.id}><td>{s.name}</td><td className="num">{counts.get(s.name) ?? 0}</td></tr>
+                  ))}
+                </tbody>
+                {shownStores.length > 1 && <tfoot><tr><td>Total</td><td className="num">{d.entries.length}</td></tr></tfoot>}
+              </table>
+            </div>
+          </section>
+        );
+      })}
     </>
   );
 }

@@ -18,7 +18,7 @@ export function TableSearch({ tableId, placeholder }: { tableId: string; placeho
   return (
     <div className="table-search no-print">
       <input type="search" placeholder={placeholder} aria-label={placeholder} onChange={(e) => filter(e.target.value)} />
-      {shown !== null && <span className="muted">{shown === 0 ? "No employee matches." : `${shown} shown`}</span>}
+      {shown !== null && <span className="muted">{shown === 0 ? "No match." : `${shown} shown`}</span>}
     </div>
   );
 }

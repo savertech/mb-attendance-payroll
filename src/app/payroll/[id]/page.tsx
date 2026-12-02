@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { TableSearch } from "./table-search";
+import { TableSearch } from "../../table-search";
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";

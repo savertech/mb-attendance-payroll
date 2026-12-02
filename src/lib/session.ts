@@ -40,10 +40,11 @@ export async function verifySession(value: string | undefined): Promise<SessionC
   return diff === 0 ? { accountId, version: Number(version) } : null;
 }
 
-export const cookieOptions = (maxAge: number) => ({
+/** `secure` comes from isSecureRequest() (src/lib/cookie-secure.ts): true when the request is HTTPS. */
+export const cookieOptions = (maxAge: number, secure: boolean) => ({
   httpOnly: true,
   sameSite: "lax" as const,
-  secure: process.env.NODE_ENV === "production" && process.env.INSECURE_COOKIES !== "1",
+  secure,
   maxAge,
   path: "/",
 });

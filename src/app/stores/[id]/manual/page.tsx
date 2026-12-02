@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { isSecureRequest } from "@/lib/cookie-secure";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -60,7 +61,7 @@ async function setupKiosk(formData: FormData) {
   await admin();
   const value = await createKiosk(String(formData.get("store_id")));
   (await cookies()).set(KIOSK_COOKIE, value, {
-    httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 400 * 24 * 3600, path: "/",
+    httpOnly: true, sameSite: "lax", secure: await isSecureRequest(), maxAge: 400 * 24 * 3600, path: "/",
   });
   redirect("/kiosk");
 }

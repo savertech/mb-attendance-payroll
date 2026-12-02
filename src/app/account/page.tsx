@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { changePassword, currentAccount, MIN_PASSWORD } from "@/lib/accounts";
 import { cookieOptions, createSession, SESSION_COOKIE } from "@/lib/session";
+import { isSecureRequest } from "@/lib/cookie-secure";
 
 async function change(formData: FormData) {
   "use server";
@@ -13,7 +14,7 @@ async function change(formData: FormData) {
   if (!res.ok) redirect(`/account?error=${encodeURIComponent(res.error)}`);
   // Other sessions are signed out; keep this one by issuing a fresh cookie.
   const s = await createSession(me.id, res.version);
-  (await cookies()).set(SESSION_COOKIE, s.value, cookieOptions(s.maxAge));
+  (await cookies()).set(SESSION_COOKIE, s.value, cookieOptions(s.maxAge, await isSecureRequest()));
   redirect("/account?saved=1");
 }
 

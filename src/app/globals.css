@@ -190,3 +190,5 @@ details.row-edit label { display: flex; flex-direction: column; gap: 4px; }
 .notice.warn-notice { background: var(--warn-bg); color: var(--warn); }
 .duty-day h3 { margin: 18px 0 6px; font-size: 15px; }
 .duty-day .table-wrap { max-width: 420px; }
+.type-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.type-row form { margin: 0; }

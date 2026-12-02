@@ -23,6 +23,14 @@ function amountOf(fd: FormData): number | null {
   return Math.round(n * 100) / 100;
 }
 
+/** The chosen deduction type's name, or null if none/unknown. Types are managed under Settings → Deduction Type. */
+async function typeNameOf(fd: FormData): Promise<string | null> {
+  const id = String(fd.get("type_id") ?? "");
+  if (!UUID.test(id)) return null;
+  const [t] = await sql<{ name: string }[]>`select name from deduction_types where id = ${id}`;
+  return t?.name ?? null;
+}
+
 const remarksOf = (fd: FormData) => String(fd.get("remarks") ?? "").trim().slice(0, 300) || null;
 
 /** Is the payroll for this cutoff already finalized? Then its deductions can't change any more. */
@@ -36,13 +44,13 @@ export async function addDeduction(fd: FormData) {
   const me = await currentAccount();
   if (!me || me.role === "supervisor") redirect("/login");
   const employeeId = String(fd.get("employee_id") ?? "");
-  const typeName = String(fd.get("type") ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
+  const typeName = await typeNameOf(fd);
   const amount = amountOf(fd);
   const applies = String(fd.get("applies") ?? "");
   const recurring = fd.get("recurring") === "on";
   const period = periodFromStart(applies);
   if (!UUID.test(employeeId)) back(fd, "Pick an employee.", true);
-  if (!typeName) back(fd, "Enter what the deduction is for (for example Cash shortage).", true);
+  if (!typeName) back(fd, "Pick a deduction type. You can add types under Settings → Deduction Type.", true);
   if (amount === null) back(fd, "Enter an amount greater than zero.", true);
   if (!period) back(fd, "Pick the cutoff it applies to.", true);
   if (!recurring && (await locked(period.start))) {
@@ -51,13 +59,9 @@ export async function addDeduction(fd: FormData) {
   const [emp] = await sql<{ name: string }[]>`select first_name || ' ' || last_name as name from employees where id = ${employeeId}`;
   if (!emp) back(fd, "Employee not found.", true);
 
-  await sql.begin(async (tx) => {
-    let [t] = await tx<{ id: string }[]>`select id from deduction_types where lower(name) = lower(${typeName})`;
-    if (!t) [t] = await tx<{ id: string }[]>`insert into deduction_types (name) values (${typeName}) returning id`;
-    await tx`
-      insert into employee_deductions (employee_id, deduction_type_id, amount, recurring, cutoff_start, remarks, created_by)
-      values (${employeeId}, ${t.id}, ${amount}, ${recurring}, ${period.start}::date, ${remarksOf(fd)}, ${me.id})`;
-  });
+  await sql`
+    insert into employee_deductions (employee_id, deduction_type_id, amount, recurring, cutoff_start, remarks, created_by)
+    values (${employeeId}, ${String(fd.get("type_id"))}, ${amount}, ${recurring}, ${period.start}::date, ${remarksOf(fd)}, ${me.id})`;
   revalidatePath(PAGE);
   const when = recurring ? `every cutoff from ${cutoffLabel(period)}` : cutoffLabel(period);
   back(fd, `Added ${typeName} for ${emp.name} (${when}). Recompute that payroll to apply it.`);
@@ -74,13 +78,8 @@ export async function updateDeduction(fd: FormData) {
     select recurring, cutoff_start::text from employee_deductions where id = ${id}`;
   if (!d) back(fd, "Deduction not found.", true);
   if (!d.recurring && (await locked(d.cutoff_start))) back(fd, "That cutoff's payroll is finalized, so this deduction can't be changed.", true);
-  const typeName = String(fd.get("type") ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
-  if (!typeName) back(fd, "Enter what the deduction is for (for example Cash shortage).", true);
-  await sql.begin(async (tx) => {
-    let [t] = await tx<{ id: string }[]>`select id from deduction_types where lower(name) = lower(${typeName})`;
-    if (!t) [t] = await tx<{ id: string }[]>`insert into deduction_types (name) values (${typeName}) returning id`;
-    await tx`update employee_deductions set deduction_type_id = ${t.id}, amount = ${amount}, remarks = ${remarksOf(fd)}, updated_at = now() where id = ${id}`;
-  });
+  if (!(await typeNameOf(fd))) back(fd, "Pick a deduction type. You can add types under Settings → Deduction Type.", true);
+  await sql`update employee_deductions set deduction_type_id = ${String(fd.get("type_id"))}, amount = ${amount}, remarks = ${remarksOf(fd)}, updated_at = now() where id = ${id}`;
   revalidatePath(PAGE);
   back(fd, "Deduction updated. Recompute that payroll to apply it.");
 }

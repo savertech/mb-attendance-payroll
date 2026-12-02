@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { sql } from "@/lib/db";
 import { manilaDate } from "@/lib/attendance";
 import { cutoffFor, cutoffLabel, cutoffOptions, periodFromStart } from "@/lib/deductions";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 type Search = { cutoff?: string; store?: string; msg?: string; err?: string };
 
 interface Row {
-  id: string; employee: string; employee_no: string; store: string; type: string; amount: string;
+  id: string; employee: string; employee_no: string; store: string; type: string; type_id: string; amount: string;
   recurring: boolean; active: boolean; cutoff_start: string | null; remarks: string | null;
   added_by: string | null; created_at: Date; period_status: string | null;
 }
@@ -29,10 +30,10 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
     sql<{ id: string; label: string }[]>`
       select e.id, e.last_name || ', ' || e.first_name || ' (' || s.name || ')' as label
       from employees e join stores s on s.id = e.store_id where e.active order by e.last_name, e.first_name`,
-    sql<{ name: string }[]>`select name from deduction_types order by name`,
+    sql<{ id: string; name: string }[]>`select id, name from deduction_types order by name`,
     sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`,
     sql<Row[]>`
-      select d.id, e.first_name || ' ' || e.last_name as employee, e.employee_no, s.name as store, t.name as type, d.amount::text,
+      select d.id, e.first_name || ' ' || e.last_name as employee, e.employee_no, s.name as store, t.name as type, d.deduction_type_id as type_id, d.amount::text,
              d.recurring, d.active, d.cutoff_start::text, d.remarks, a.display_name as added_by, d.created_at, p.status as period_status
       from employee_deductions d
       join employees e on e.id = d.employee_id join stores s on s.id = e.store_id
@@ -69,8 +70,11 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
             </select>
           </label>
           <label>Deduction type
-            <input name="type" list="deduction-types" required maxLength={60} placeholder="e.g. Cash shortage" autoComplete="off" />
-            <datalist id="deduction-types">{types.map((t) => <option key={t.name} value={t.name} />)}</datalist>
+            <select name="type_id" required defaultValue="">
+              <option value="" disabled>{types.length ? "Choose…" : "No types yet"}</option>
+              {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+            <small className="muted"><Link className="link" href="/settings/deduction-types">Manage deduction types</Link></small>
           </label>
           <label>Amount (₱)<input type="number" name="amount" min="0.01" step="0.01" required className="small" /></label>
           <label>Cutoff
@@ -136,7 +140,11 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
                         <form action={updateDeduction} className="stack-sm">
                           <input type="hidden" name="id" value={r.id} />
                           <input type="hidden" name="back" value={backUrl} />
-                          <label>Deduction type<input name="type" list="deduction-types" maxLength={60} defaultValue={r.type} required autoComplete="off" /></label>
+                          <label>Deduction type
+                            <select name="type_id" required defaultValue={r.type_id}>
+                              {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                            </select>
+                          </label>
                           <label>Amount (₱)<input type="number" name="amount" min="0.01" step="0.01" defaultValue={Number(r.amount)} required /></label>
                           <label>Remarks<input name="remarks" maxLength={300} defaultValue={r.remarks ?? ""} /></label>
                           <div className="inline">

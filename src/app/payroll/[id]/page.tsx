@@ -73,7 +73,7 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
           <form action={run}><input type="hidden" name="id" value={id} /><SubmitButton pending="Computing… please wait">{items.length ? "Recompute payroll" : "Compute payroll"}</SubmitButton></form>
         )}
         {draft && items.length > 0 && (
-          <form action={finalize}><input type="hidden" name="id" value={id} /><SubmitButton className="secondary" pending="Finalizing… please wait">Recompute and finalize (locks period, applies cash advances)</SubmitButton></form>
+          <form action={finalize}><input type="hidden" name="id" value={id} /><SubmitButton pending="Finalizing… please wait">Recompute and finalize (locks period, applies cash advances)</SubmitButton></form>
         )}
         {period.status === "finalized" && isAdmin && (
           <form action={reopen}><input type="hidden" name="id" value={id} /><SubmitButton className="secondary" pending="Reopening…">Reopen for changes</SubmitButton></form>

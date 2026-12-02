@@ -1,3 +1,4 @@
+import { loadCutoffRules } from "@/lib/cutoff-settings";
 import Link from "next/link";
 import { sql } from "@/lib/db";
 import { hm, undertimeOvertime, type UtOtRow } from "@/lib/reports";
@@ -12,7 +13,8 @@ const fmtDate = (d: string) =>
   new Date(`${d}T00:00:00Z`).toLocaleDateString("en-PH", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 
 export default async function UtOtReport({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const p = readParams(await searchParams);
+  const rules = await loadCutoffRules();
+  const p = readParams(await searchParams, rules);
   const stores = await sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`;
   let rows: UtOtRow[] = [];
   let error = "";
@@ -23,7 +25,7 @@ export default async function UtOtReport({ searchParams }: { searchParams: Promi
   }
   const shown = p.all ? rows : rows.filter((r) => r.undertimeMinutes || r.otMinutes || r.lateMinutes);
   const sum = (k: keyof UtOtRow) => shown.reduce((a, r) => a + (r[k] as number), 0);
-  const { cur, prev } = cutoffs();
+  const { cur, prev } = cutoffs(rules);
   const qs = (o: Partial<Record<string, string>>) => new URLSearchParams({ from: p.from, to: p.to, store: p.store, all: p.all ? "1" : "", ...o }).toString();
   const storeName = stores.find((s) => s.id === p.store)?.name ?? "All stores";
 

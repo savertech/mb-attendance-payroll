@@ -1,3 +1,4 @@
+import { loadCutoffRules } from "@/lib/cutoff-settings";
 import { undertimeOvertime } from "@/lib/reports";
 import { readParams } from "../params";
 
@@ -10,7 +11,7 @@ const cell = (v: string | number) => {
 const hours = (min: number) => (min / 60).toFixed(2);
 
 export async function GET(req: Request) {
-  const p = readParams(Object.fromEntries(new URL(req.url).searchParams));
+  const p = readParams(Object.fromEntries(new URL(req.url).searchParams), await loadCutoffRules());
   let rows;
   try {
     rows = await undertimeOvertime(p.from, p.to, p.store || undefined);

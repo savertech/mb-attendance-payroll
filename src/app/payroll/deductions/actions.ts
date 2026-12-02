@@ -3,7 +3,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { currentAccount } from "@/lib/accounts";
-import { cutoffLabel, periodFromStart } from "@/lib/deductions";
+import { cutoffByStart, cutoffLabel } from "@/lib/deductions";
+import { loadCutoffRules, loadPayrollCutoffs } from "@/lib/cutoff-settings";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const PAGE = "/payroll/deductions";
@@ -48,7 +49,7 @@ export async function addDeduction(fd: FormData) {
   const amount = amountOf(fd);
   const applies = String(fd.get("applies") ?? "");
   const recurring = fd.get("recurring") === "on";
-  const period = periodFromStart(applies);
+  const period = cutoffByStart(applies, await loadCutoffRules(), await loadPayrollCutoffs());
   if (!UUID.test(employeeId)) back(fd, "Pick an employee.", true);
   if (!typeName) back(fd, "Pick a deduction type. You can add types under Settings → Deduction Type.", true);
   if (amount === null) back(fd, "Enter an amount greater than zero.", true);

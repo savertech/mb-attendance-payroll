@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { sql } from "@/lib/db";
 import { manilaDate } from "@/lib/attendance";
-import { cutoffFor, cutoffLabel, cutoffOptions, periodFromStart } from "@/lib/deductions";
+import { currentCutoff, cutoffByStart, cutoffLabel, cutoffOptions, withPayrolls } from "@/lib/deductions";
+import { loadCutoffRules, loadPayrollCutoffs } from "@/lib/cutoff-settings";
 import { peso } from "../../format";
 import { addDeduction, removeDeduction, updateDeduction } from "./actions";
 
@@ -18,11 +19,12 @@ interface Row {
 export default async function Deductions({ searchParams }: { searchParams: Promise<Search> }) {
   const q = await searchParams;
   const today = manilaDate(new Date());
-  const current = cutoffFor(today);
+  const [rules, opened] = await Promise.all([loadCutoffRules(), loadPayrollCutoffs()]);
+  const current = currentCutoff(today, rules, opened);
   const all = q.cutoff === "all";
-  const view = all ? null : periodFromStart(q.cutoff ?? "") ?? current;
+  const view = all ? null : cutoffByStart(q.cutoff ?? "", rules, opened) ?? current;
   const storeId = q.store && /^[0-9a-f-]{36}$/i.test(q.store) ? q.store : "";
-  const options = cutoffOptions(today, 2, 3);
+  const options = withPayrolls(cutoffOptions(today, 2, 3, rules), opened);
   if (view && !options.some((o) => o.start === view.start)) options.push(view);
   options.sort((a, b) => a.start.localeCompare(b.start));
 
@@ -116,7 +118,7 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
               <tr><td colSpan={7} className="muted">{view ? `No deductions for ${cutoffLabel(view)}.` : "No deductions yet."}</td></tr>
             )}
             {rows.map((r) => {
-              const p = r.cutoff_start ? periodFromStart(r.cutoff_start) : null;
+              const p = r.cutoff_start ? cutoffByStart(r.cutoff_start, rules, opened) : null;
               const isLocked = !r.recurring && !!r.period_status && r.period_status !== "draft";
               return (
                 <tr key={r.id} className={r.active ? "" : "inactive"}>

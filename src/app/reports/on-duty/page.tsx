@@ -1,3 +1,4 @@
+import { loadCutoffRules } from "@/lib/cutoff-settings";
 import Link from "next/link";
 import { sql } from "@/lib/db";
 import { manilaDate, manilaTime } from "@/lib/attendance";
@@ -35,7 +36,7 @@ export default async function OnDutyReport({ searchParams }: { searchParams: Pro
   const rows: PunchRow[] = raw.map((r) => ({ employeeId: r.employee_id, name: r.name, employeeNo: r.employee_no, store: r.store, punchedAt: new Date(r.punched_at) }));
   const days = onDutyByDay(rows, now);
 
-  const { cur } = cutoffs();
+  const { cur } = cutoffs(await loadCutoffRules());
   const qs = (o: Record<string, string>) => new URLSearchParams({ from, to, store, ...o }).toString();
   const yesterday = addDays(today, -1);
   const storeName = stores.find((s) => s.id === store)?.name ?? "All stores";

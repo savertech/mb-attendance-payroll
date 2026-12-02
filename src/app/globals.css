@@ -194,3 +194,7 @@ details.row-edit label { display: flex; flex-direction: column; gap: 4px; }
 .duty-day .table-wrap { max-width: 420px; }
 .type-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .type-row form { margin: 0; }
+.cutoff-form fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
+.cutoff-form legend { font-weight: 600; padding: 0 4px; }
+.cutoff-form fieldset .small-note { flex-basis: 100%; margin: 0; }
+.cutoff-form label { display: flex; flex-direction: column; gap: 4px; }

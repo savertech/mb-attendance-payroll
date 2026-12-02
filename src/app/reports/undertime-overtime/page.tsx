@@ -50,7 +50,7 @@ export default async function UtOtReport({ searchParams }: { searchParams: Promi
       <h2 className="report-title">Undertime Overtime Summary · {storeName} · {fmtDate(p.from)} – {fmtDate(p.to)}</h2>
       <p className="muted">
         Hours shown as h:mm. Overtime counts time worked past the scheduled shift end (at least the store&apos;s minimum).
-        Only approved overtime is paid; pending items are waiting on the <Link className="link no-print" href="/overtime">Overtime</Link> page.
+        Only approved overtime is paid; pending items are waiting on the <Link className="link no-print" href="/payroll/overtime">Payroll → Overtime</Link> page.
         Late is shown for reference; undertime is leaving before the shift ends.
       </p>
       {error ? <p className="notice error">{error}</p> : (

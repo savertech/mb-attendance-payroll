@@ -32,3 +32,26 @@ export async function ensureReturnsTable() {
 
 /** Deduction types that are CashBond (any spelling, e.g. "Cash Bond"). */
 export const isCashbondLabel = (label: string) => label.replace(/[^a-z]/gi, "").toLowerCase() === "cashbond";
+
+export type CashbondRow = {
+  employee_id: string; name: string; employee_no: string; active: boolean; store: string;
+  period_id: string; period_start: string; period_end: string; pay_date: string; status: string; amount: string;
+};
+
+/** CashBond deducted per employee per payroll period, from the payslip deduction lines. */
+export function loadCashbondRows(f: { store?: string; activeOnly?: boolean; employeeId?: string }) {
+  return sql<CashbondRow[]>`
+    select i.employee_id, e.first_name || ' ' || e.last_name as name, e.employee_no, e.active, s.name as store,
+           p.id as period_id, p.period_start::text, p.period_end::text, p.pay_date::text, p.status, sum((d->>'amount')::numeric)::text as amount
+    from payroll_items i
+    join payroll_periods p on p.id = i.period_id
+    join employees e on e.id = i.employee_id
+    join stores s on s.id = e.store_id
+    cross join lateral jsonb_array_elements(coalesce(i.details->'otherDeductions', '[]'::jsonb)) d
+    where lower(regexp_replace(d->>'label', '[^A-Za-z]', '', 'g')) = 'cashbond'
+      ${f.store ? sql`and e.store_id = ${f.store}` : sql``}
+      ${f.activeOnly ? sql`and e.active` : sql``}
+      ${f.employeeId ? sql`and e.id = ${f.employeeId}` : sql``}
+    group by i.employee_id, e.first_name, e.last_name, e.employee_no, e.active, s.name, p.id, p.period_start, p.period_end, p.pay_date, p.status
+    order by e.last_name, e.first_name, p.period_start`;
+}

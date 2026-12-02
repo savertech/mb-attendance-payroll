@@ -4,16 +4,11 @@ import { peso } from "../../format";
 import { TableSearch } from "../../table-search";
 import { PrintButton } from "../[id]/payslip/[employeeId]/print-button";
 import { manilaDate } from "@/lib/attendance";
-import { loadReturns } from "@/lib/cashbond";
+import { loadCashbondRows, loadReturns, type CashbondRow as Row } from "@/lib/cashbond";
 import { returnCashbond, undoReturn } from "./actions";
 import { SubmitButton } from "../submit-button";
 
 export const dynamic = "force-dynamic";
-
-type Row = {
-  employee_id: string; name: string; employee_no: string; active: boolean; store: string;
-  period_id: string; period_start: string; period_end: string; status: string; amount: string;
-};
 
 /**
  * CashBond held per employee: the "CashBond" deductions on their payslips (any spelling, e.g. "Cash Bond").
@@ -24,20 +19,7 @@ export default async function CashBond({ searchParams }: { searchParams: Promise
   const store = /^[0-9a-f-]{36}$/i.test(q.store ?? "") ? q.store! : "";
   const showResigned = q.show !== "active";
   const stores = await sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`;
-  const rows = await sql<Row[]>`
-    select i.employee_id, e.first_name || ' ' || e.last_name as name, e.employee_no, e.active, s.name as store,
-           p.id as period_id, p.period_start::text, p.period_end::text, p.status, sum((d->>'amount')::numeric)::text as amount
-    from payroll_items i
-    join payroll_periods p on p.id = i.period_id
-    join employees e on e.id = i.employee_id
-    join stores s on s.id = e.store_id
-    cross join lateral jsonb_array_elements(coalesce(i.details->'otherDeductions', '[]'::jsonb)) d
-    where lower(regexp_replace(d->>'label', '[^A-Za-z]', '', 'g')) = 'cashbond'
-      ${store ? sql`and e.store_id = ${store}` : sql``}
-      ${showResigned ? sql`` : sql`and e.active`}
-    group by i.employee_id, e.first_name, e.last_name, e.employee_no, e.active, s.name, p.id, p.period_start, p.period_end, p.status
-    order by e.last_name, e.first_name, p.period_start`;
-
+  const rows = await loadCashbondRows({ store, activeOnly: !showResigned });
   const returns = await loadReturns();
   type Emp = { name: string; employeeNo: string; active: boolean; store: string; deducted: number; pending: number; returned: number; periods: Row[]; returns: typeof returns };
   const byEmp = new Map<string, Emp>();
@@ -139,7 +121,7 @@ export default async function CashBond({ searchParams }: { searchParams: Promise
                     )}
                   </details>
                 </td>
-                <td>{e.store}</td>
+                <td>{e.store}<div className="no-print"><Link className="link small-note" href={`/payroll/cashbond/${id}`}>View / Print</Link></div></td>
                 <td className="num">{e.periods.length}</td>
                 <td className="num">{e.pending ? peso(e.pending) : "—"}</td>
                 <td className="num">{peso(e.deducted)}</td>

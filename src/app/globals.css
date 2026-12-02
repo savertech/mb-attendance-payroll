@@ -207,3 +207,8 @@ details.row-edit label { display: flex; flex-direction: column; gap: 4px; }
 .cutoff-form label { display: flex; flex-direction: column; gap: 4px; }
 .table-search { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
 .table-search input { width: 100%; max-width: 340px; }
+.cashbond-return { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin: 6px 0 4px; padding: 10px; border: 1px dashed var(--line); border-radius: 8px; font-size: 13px; }
+.cashbond-return > b { flex-basis: 100%; }
+.cashbond-return label { display: flex; flex-direction: column; gap: 3px; }
+.cashbond-return .check-label { flex-direction: row; align-items: center; gap: 6px; flex-basis: 100%; }
+.link-button { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }

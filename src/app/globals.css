@@ -175,6 +175,8 @@ button.small-btn { padding: 4px 12px; font-size: 13px; }
 .deduction-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 12px; align-items: end; }
 .deduction-form label { display: flex; flex-direction: column; gap: 4px; }
 .deduction-form .wide { grid-column: 1 / -1; }
+.deduction-form .label-row { display: flex; justify-content: space-between; gap: 8px; }
+.deduction-form .label-row .link { font-size: 12px; }
 .deduction-form .check-label { flex-direction: row; align-items: center; gap: 8px; grid-column: 1 / -1; }
 .deduction-form .check-label input { width: 18px; height: 18px; }
 table.deductions tfoot td { font-weight: 700; border-top: 2px solid var(--line); }

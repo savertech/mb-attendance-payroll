@@ -69,12 +69,12 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
               {emps.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
             </select>
           </label>
-          <label>Deduction type
+          <label>
+            <span className="label-row">Deduction type <Link className="link" href="/settings/deduction-types">Manage types</Link></span>
             <select name="type_id" required defaultValue="">
               <option value="" disabled>{types.length ? "Choose…" : "No types yet"}</option>
               {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
-            <small className="muted"><Link className="link" href="/settings/deduction-types">Manage deduction types</Link></small>
           </label>
           <label>Amount (₱)<input type="number" name="amount" min="0.01" step="0.01" required className="small" /></label>
           <label>Cutoff

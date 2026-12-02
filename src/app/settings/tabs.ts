@@ -1,4 +1,5 @@
-// Settings sub-tabs. Add new ones here.
+// Settings sub-tabs. Add new ones here; adminOnly tabs are hidden from other roles.
 export const SETTINGS_TABS = [
   { href: "/settings/stores-shifts", label: "Stores & shifts" },
+  { href: "/settings/accounts", label: "Accounts", adminOnly: true },
 ];

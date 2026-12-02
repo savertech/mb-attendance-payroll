@@ -48,7 +48,7 @@ Then build and start the app (the build takes a minute or two):
 npm run build
 npm start
 ```
-Open http://localhost:3000 and sign in with username `admin` and your `ADMIN_PASSWORD`. That creates your admin account. Then click your name (top right) to change your password, and use **Accounts** to create logins for other people. Keep the PowerShell window open while you use it; press Ctrl+C to stop. (`npm run dev` also works and reloads on code changes, but it is slower.)
+Open http://localhost:3000 and sign in with username `admin` and your `ADMIN_PASSWORD`. That creates your admin account. Then click your name (top right) to change your password, and use **Settings → Accounts** to create logins for other people. Keep the PowerShell window open while you use it; press Ctrl+C to stop. (`npm run dev` also works and reloads on code changes, but it is slower.)
 
 ## 4. Try the time clock from a phone (optional)
 1. Your phone must be on the same Wi-Fi as the PC. In PowerShell, run `ipconfig` and note the **IPv4 Address**, for example 192.168.1.20.

@@ -13,8 +13,7 @@ const ALL: Item[] = [
   { href: "/reports", label: "Reports" },
   { href: "/import", label: "Import" },
   { href: "/devices", label: "Devices" },
-  { href: "/settings", label: "Settings" },
-  { href: "/accounts", label: "Accounts" },
+  { href: "/settings", label: "Settings", also: ["/accounts"] },
 ];
 
 const under = (path: string, base: string) => path === base || path.startsWith(base + "/");
@@ -23,7 +22,7 @@ const under = (path: string, base: string) => path === base || path.startsWith(b
 export function MainNav({ role }: { role: string }) {
   const path = usePathname();
   const items = role === "supervisor" ? ALL.filter((i) => i.href === "/schedule")
-    : ALL.filter((i) => i.href !== "/accounts" || role === "admin");
+    : ALL;
   const isActive = (i: Item) => (i.href === "/" ? path === "/" : under(path, i.href)) || (i.also ?? []).some((b) => under(path, b));
   return (
     <nav aria-label="Main">

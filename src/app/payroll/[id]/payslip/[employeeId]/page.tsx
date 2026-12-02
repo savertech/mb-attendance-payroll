@@ -1,12 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { sql } from "@/lib/db";
-import { peso } from "../../../../format";
+import { fmtTime, peso } from "../../../../format";
 import { PrintButton } from "./print-button";
 
 export const dynamic = "force-dynamic";
 
 const uuid = /^[0-9a-f-]{36}$/i;
+const STATUS: Record<string, string> = { present: "Present", absent: "Absent", incomplete: "No time out", day_off: "Day off", leave: "Leave" };
+const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-PH", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+const hm = (min: number) => (min ? `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}` : "—");
 
 export default async function Payslip({ params }: { params: Promise<{ id: string; employeeId: string }> }) {
   const { id, employeeId } = await params;
@@ -22,6 +25,12 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
     join payroll_periods p on p.id = i.period_id
     where i.period_id = ${id} and i.employee_id = ${employeeId}`;
   if (!i) notFound();
+  const days = await sql<{ work_date: string; status: string; time_in: Date | null; time_out: Date | null; regular_minutes: number; late_minutes: number; undertime_minutes: number; overtime_approved_minutes: number }[]>`
+    select work_date::text, status, time_in, time_out, regular_minutes, late_minutes, undertime_minutes, overtime_approved_minutes
+    from attendance_days
+    where employee_id = ${employeeId} and work_date between ${i.period_start}::date and ${i.period_end}::date
+    order by work_date`;
+  const sumDays = (k: "regular_minutes" | "late_minutes" | "undertime_minutes" | "overtime_approved_minutes") => days.reduce((a, d) => a + d[k], 0);
   const details = i.details as unknown as { otherDeductions?: { label: string; amount: number; remarks?: string }[] };
   const n = (k: string) => Number(i[k]);
   const line = (label: string, v: number, neg = false) =>
@@ -81,6 +90,39 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
           </table>
         </div>
         <div className="net"><span>NET PAY</span><b>{peso(n("net_pay"))}</b></div>
+        <section className="time-record">
+          <h3>Time record · {i.period_start} to {i.period_end}</h3>
+          {days.length === 0 ? <p className="muted">No time records for this cut-off. Recompute the payroll to fill them in.</p> : (
+            <table>
+              <thead>
+                <tr><th>Date</th><th>Status</th><th>Time in</th><th>Time out</th><th className="num">Hours</th><th className="num">Late</th><th className="num">Undertime</th><th className="num">OT</th></tr>
+              </thead>
+              <tbody>
+                {days.map((d) => (
+                  <tr key={d.work_date} className={`tr-${d.status}`}>
+                    <td>{fmtDay(d.work_date)}</td>
+                    <td>{STATUS[d.status] ?? d.status}</td>
+                    <td>{d.time_in ? fmtTime(new Date(d.time_in)) : "—"}</td>
+                    <td>{d.time_out ? fmtTime(new Date(d.time_out)) : "—"}</td>
+                    <td className="num">{hm(d.regular_minutes)}</td>
+                    <td className="num">{d.late_minutes ? `${d.late_minutes}m` : "—"}</td>
+                    <td className="num">{d.undertime_minutes ? `${d.undertime_minutes}m` : "—"}</td>
+                    <td className="num">{hm(d.overtime_approved_minutes)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={4}>Total · {days.filter((d) => d.status === "present" || d.status === "incomplete").length} days worked</td>
+                  <td className="num">{hm(sumDays("regular_minutes"))}</td>
+                  <td className="num">{sumDays("late_minutes") ? `${sumDays("late_minutes")}m` : "—"}</td>
+                  <td className="num">{sumDays("undertime_minutes") ? `${sumDays("undertime_minutes")}m` : "—"}</td>
+                  <td className="num">{hm(sumDays("overtime_approved_minutes"))}</td>
+                </tr>
+              </tfoot>
+            </table>
+          )}
+        </section>
         <div className="sign"><div>Received by</div><div>Date</div></div>
       </article>
     </>

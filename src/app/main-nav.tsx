@@ -13,7 +13,7 @@ const ALL: Item[] = [
   { href: "/reports", label: "Reports" },
   { href: "/import", label: "Import" },
   { href: "/devices", label: "Devices" },
-  { href: "/settings", label: "Stores & shifts" },
+  { href: "/settings", label: "Settings" },
   { href: "/accounts", label: "Accounts" },
 ];
 

@@ -16,7 +16,7 @@ export default async function NewEmployee({ searchParams }: { searchParams: Prom
       <Link href="/employees" className="muted">← Employees</Link>
       <div className="head"><h1>Add employee</h1></div>
       {stores.length === 0 ? (
-        <p className="notice">Add a store first on the <Link className="link" href="/settings">Stores &amp; shifts</Link> page.</p>
+        <p className="notice">Add a store first on the <Link className="link" href="/settings/stores-shifts">Settings → Stores &amp; shifts</Link> page.</p>
       ) : (
         <EmployeeForm
           stores={stores}

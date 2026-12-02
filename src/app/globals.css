@@ -212,3 +212,4 @@ details.row-edit label { display: flex; flex-direction: column; gap: 4px; }
 .cashbond-return label { display: flex; flex-direction: column; gap: 3px; }
 .cashbond-return .check-label { flex-direction: row; align-items: center; gap: 6px; flex-basis: 100%; }
 .link-button { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
+#cashbond summary .view-link { margin: 2px 0 0 18px; }

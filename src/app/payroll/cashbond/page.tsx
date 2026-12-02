@@ -82,7 +82,9 @@ export default async function CashBond({ searchParams }: { searchParams: Promise
               <tr key={id} data-search={`${e.name} ${e.employeeNo} ${e.store}`.toLowerCase()}>
                 <td>
                   <details>
-                    <summary><b>{e.name}</b> <span className="muted">{e.employeeNo}</span>{!e.active && <span className="chip">Resigned</span>}</summary>
+                    <summary><b>{e.name}</b> <span className="muted">{e.employeeNo}</span>{!e.active && <span className="chip">Resigned</span>}
+                      <div className="no-print view-link"><Link className="link small-note" href={`/payroll/cashbond/${id}`}>View / Print</Link></div>
+                    </summary>
                     <table className="days-detail">
                       <thead><tr><th>Cut-off</th><th>Status</th><th className="num">CashBond</th></tr></thead>
                       <tbody>
@@ -121,7 +123,7 @@ export default async function CashBond({ searchParams }: { searchParams: Promise
                     )}
                   </details>
                 </td>
-                <td>{e.store}<div className="no-print"><Link className="link small-note" href={`/payroll/cashbond/${id}`}>View / Print</Link></div></td>
+                <td>{e.store}</td>
                 <td className="num">{e.periods.length}</td>
                 <td className="num">{e.pending ? peso(e.pending) : "—"}</td>
                 <td className="num">{peso(e.deducted)}</td>

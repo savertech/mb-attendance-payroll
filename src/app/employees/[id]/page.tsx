@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { sql } from "@/lib/db";
+import { ensureEmploymentStatusColumn } from "@/lib/employment-status";
 import type { FormValues } from "@/lib/employee-form";
 import { EmployeeForm } from "../employee-form";
 import { formOptions } from "../options";
@@ -13,8 +14,9 @@ export default async function EditEmployee({ params, searchParams }: { params: P
   const { id } = await params;
   const { saved } = await searchParams;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  await ensureEmploymentStatusColumn();
   const [e] = await sql<Record<string, unknown>[]>`
-    select employee_no, first_name, last_name, position, store_id::text, coalesce(shift_id::text, '') as shift_id, rest_days,
+    select employee_no, first_name, last_name, position, coalesce(employment_status, '') as employment_status, store_id::text, coalesce(shift_id::text, '') as shift_id, rest_days,
            rate_type, rate::text, hours_per_day::text, minimum_wage_earner, coalesce(device_user_id, '') as device_user_id,
            sss_no, philhealth_no, pagibig_no, tin, phone, email, address, birth_date::text, hired_on::text,
            emergency_contact, emergency_phone, active, separated_on::text, notes

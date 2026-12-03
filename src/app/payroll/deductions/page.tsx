@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { DeleteDeduction } from "./delete-button";
 import { EmployeePicker } from "./employee-picker";
+import { ensureEmploymentStatusColumn } from "@/lib/employment-status";
 import { sql } from "@/lib/db";
 import { manilaDate } from "@/lib/attendance";
 import { currentCutoff, cutoffByStart, cutoffLabel, cutoffOptions, withPayrolls } from "@/lib/deductions";
@@ -30,10 +31,11 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
   if (view && !options.some((o) => o.start === view.start)) options.push(view);
   options.sort((a, b) => a.start.localeCompare(b.start));
 
+  await ensureEmploymentStatusColumn();
   const [emps, types, stores, rows] = await Promise.all([
-    sql<{ id: string; label: string; store_id: string; store: string; position: string | null; rate_type: string }[]>`
+    sql<{ id: string; label: string; store_id: string; store: string; position: string | null; rate_type: string; employment_status: string | null }[]>`
       select e.id, e.last_name || ', ' || e.first_name || ' · ' || e.employee_no || ' (' || s.name || ')' as label,
-             e.store_id, s.name as store, nullif(trim(e.position), '') as position, e.rate_type
+             e.store_id, s.name as store, nullif(trim(e.position), '') as position, e.rate_type, e.employment_status
       from employees e join stores s on s.id = e.store_id where e.active order by e.last_name, e.first_name`,
     sql<{ id: string; name: string }[]>`select id, name from deduction_types order by name`,
     sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`,
@@ -71,7 +73,7 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
         <form action={addDeduction} className="deduction-form">
           <input type="hidden" name="back" value={backUrl} />
           <div className="emp-field">
-            <EmployeePicker emps={emps.map((e) => ({ id: e.id, label: e.label, storeId: e.store_id, store: e.store, position: e.position, rateType: e.rate_type }))} />
+            <EmployeePicker emps={emps.map((e) => ({ id: e.id, label: e.label, storeId: e.store_id, store: e.store, position: e.position, rateType: e.rate_type, status: e.employment_status }))} />
           </div>
           <label>
             <span className="label-row">Deduction type <Link className="link" href="/settings/deduction-types">Manage types</Link></span>

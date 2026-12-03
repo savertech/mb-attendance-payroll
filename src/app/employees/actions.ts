@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { currentAccount } from "@/lib/accounts";
 import { formValues, parseEmployee, type FormValues } from "@/lib/employee-form";
+import { ensureEmploymentStatusColumn, isEmploymentStatus } from "@/lib/employment-status";
 
 export interface SaveState {
   error: string;
@@ -18,6 +19,7 @@ export async function saveEmployee(prev: SaveState | null, fd: FormData): Promis
   const parsed = parseEmployee(values);
   if ("error" in parsed) return fail(parsed.error);
   const e = parsed.data;
+  await ensureEmploymentStatusColumn();
   const id = typeof values.id === "string" && /^[0-9a-f-]{36}$/i.test(values.id) ? values.id : null;
 
   let savedId: string;
@@ -81,4 +83,24 @@ export async function deleteEmployee(_prev: DeleteState | null, fd: FormData): P
   });
   revalidatePath("/employees");
   redirect(`/employees?msg=${encodeURIComponent(`Employee ${e.employee_no} deleted.`)}`);
+}
+
+/** Set the employment status of several employees at once (from the Employees list). */
+export async function setEmploymentStatus(fd: FormData) {
+  const me = await currentAccount();
+  if (!me || me.role === "supervisor") redirect("/login");
+  const ids = fd.getAll("ids").map(String).filter((x) => /^[0-9a-f-]{36}$/i.test(x));
+  const st = String(fd.get("employment_status") ?? "");
+  const back = String(fd.get("back") ?? "/employees");
+  const to = (msg: string) => {
+    const u = new URL(back.startsWith("/employees") ? back : "/employees", "http://x");
+    u.searchParams.set("msg", msg);
+    redirect(u.pathname + u.search);
+  };
+  if (!ids.length) to("Tick the employees to update first.");
+  if (st !== "" && !isEmploymentStatus(st)) to("Choose an employment status.");
+  await ensureEmploymentStatusColumn();
+  const res = await sql`update employees set employment_status = ${st || null}, updated_at = now() where id = any(${ids}::uuid[])`;
+  revalidatePath("/employees");
+  to(`Set ${res.count} employee${res.count === 1 ? "" : "s"} to ${st || "Not set"}.`);
 }

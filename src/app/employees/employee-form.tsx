@@ -2,6 +2,7 @@
 import { useActionState } from "react";
 import { saveEmployee } from "./actions";
 import { DAYS, type FormValues } from "@/lib/employee-form";
+import { EMPLOYMENT_STATUSES } from "@/lib/employment-statuses";
 
 interface Opt { id: string; name: string }
 
@@ -38,6 +39,12 @@ export function EmployeeForm({ initial, stores, shifts, id }: { initial: FormVal
         <div className="grid-form">
           {field("employee_no", "Employee no. *", { required: true, autoCapitalize: "characters", placeholder: "e.g. E0081" })}
           {field("position", "Position", { placeholder: "e.g. Cashier" })}
+          <label>Employment status
+            <select name="employment_status" defaultValue={val("employment_status")}>
+              <option value="">Not set</option>
+              {EMPLOYMENT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </label>
           <label>Store *
             <select name="store_id" defaultValue={val("store_id")} required>
               <option value="">Choose…</option>

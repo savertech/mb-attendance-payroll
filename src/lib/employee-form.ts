@@ -1,10 +1,12 @@
 // Validation for the employee profile form (pure, unit-tested).
+import { isEmploymentStatus } from "./employment-statuses";
 
 export interface EmployeeInput {
   employee_no: string;
   first_name: string;
   last_name: string;
   position: string | null;
+  employment_status: string | null;
   store_id: string;
   shift_id: string | null;
   rest_days: number[];
@@ -75,6 +77,8 @@ export function parseEmployee(v: FormValues): { data: EmployeeInput } | { error:
   if (!(hours_per_day > 0 && hours_per_day <= 24)) return { error: "Hours per day must be between 1 and 24." };
   const device_user_id = opt("device_user_id", 24);
   if (device_user_id && !/^[A-Za-z0-9_-]{1,24}$/.test(device_user_id)) return { error: "Device ID can only have letters and numbers." };
+  const employment_status = s("employment_status") || null;
+  if (employment_status && !isEmploymentStatus(employment_status)) return { error: "Choose a valid employment status." };
   const email = opt("email");
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Email address looks wrong." };
 
@@ -88,7 +92,7 @@ export function parseEmployee(v: FormValues): { data: EmployeeInput } | { error:
 
   return {
     data: {
-      employee_no, first_name: first_name.slice(0, 80), last_name: last_name.slice(0, 80), position: opt("position", 80),
+      employee_no, first_name: first_name.slice(0, 80), last_name: last_name.slice(0, 80), position: opt("position", 80), employment_status,
       store_id, shift_id: shift_id || null, rest_days: [...new Set(rest)].sort(),
       rate_type, rate: Math.round(rate * 100) / 100, hours_per_day,
       minimum_wage_earner: s("minimum_wage_earner") === "on" || s("minimum_wage_earner") === "1",

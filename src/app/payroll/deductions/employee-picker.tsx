@@ -1,7 +1,8 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
+import { EMPLOYMENT_STATUSES } from "@/lib/employment-statuses";
 
-export type PickEmp = { id: string; label: string; storeId: string; store: string; position: string | null; rateType: string };
+export type PickEmp = { id: string; label: string; storeId: string; store: string; position: string | null; rateType: string; status: string | null };
 
 /** Type-to-search box for one employee. Submits the chosen id as `employee_id`. */
 function OnePicker({ emps }: { emps: PickEmp[] }) {
@@ -78,6 +79,7 @@ function ManyPicker({ emps }: { emps: PickEmp[] }) {
   const [store, setStore] = useState("");
   const [position, setPosition] = useState("");
   const [rateType, setRateType] = useState("");
+  const [status, setStatus] = useState("");
   const [text, setText] = useState("");
   const [sel, setSel] = useState<Set<string>>(new Set());
   const guard = useRef<HTMLInputElement>(null);
@@ -88,8 +90,9 @@ function ManyPicker({ emps }: { emps: PickEmp[] }) {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
     return emps.filter((e) =>
       (!store || e.storeId === store) && (!position || e.position === position) && (!rateType || e.rateType === rateType) &&
+      (!status || (status === "none" ? !e.status : e.status === status)) &&
       words.every((w) => e.label.toLowerCase().includes(w)));
-  }, [emps, store, position, rateType, text]);
+  }, [emps, store, position, rateType, status, text]);
 
   const update = (next: Set<string>) => {
     setSel(next);
@@ -110,6 +113,11 @@ function ManyPicker({ emps }: { emps: PickEmp[] }) {
             {positions.map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
         )}
+        <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by employment status">
+          <option value="">All employment statuses</option>
+          {EMPLOYMENT_STATUSES.map((x) => <option key={x} value={x}>{x}</option>)}
+          <option value="none">Status not set</option>
+        </select>
         <select value={rateType} onChange={(e) => setRateType(e.target.value)} aria-label="Filter by pay type">
           <option value="">Daily and hourly</option>
           <option value="daily">Daily rate</option>
@@ -138,7 +146,7 @@ function ManyPicker({ emps }: { emps: PickEmp[] }) {
                 if (ev.target.checked) next.add(e.id); else next.delete(e.id);
                 update(next);
               }} />
-              <span>{e.label}{e.position ? <span className="muted"> · {e.position}</span> : null}</span>
+              <span>{e.label}{e.status ? <span className="muted"> · {e.status}</span> : null}{e.position ? <span className="muted"> · {e.position}</span> : null}</span>
             </label>
           </li>
         ))}

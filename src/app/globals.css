@@ -311,3 +311,6 @@ h2 { font-size: 18px; margin: 36px 0 12px; letter-spacing: -.01em; }
   .kpis { gap: 10px; } .grid { gap: 14px; }
 }
 @media print { .card, .kpi, .table-wrap { box-shadow: none; } }
+.ca-advance h3 .chip { margin-left: 6px; }
+.ca-advance + .ca-advance { margin-top: 18px; }
+@media print { .ca-advance { break-inside: avoid; } }

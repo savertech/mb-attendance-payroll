@@ -2,11 +2,10 @@
 import { useActionState } from "react";
 import { saveEmployee } from "./actions";
 import { DAYS, type FormValues } from "@/lib/employee-form";
-import { EMPLOYMENT_STATUSES } from "@/lib/employment-statuses";
 
 interface Opt { id: string; name: string }
 
-export function EmployeeForm({ initial, stores, shifts, id }: { initial: FormValues; stores: Opt[]; shifts: Opt[]; id?: string }) {
+export function EmployeeForm({ initial, stores, shifts, statuses, id }: { initial: FormValues; stores: Opt[]; shifts: Opt[]; statuses: string[]; id?: string }) {
   const [state, action, pending] = useActionState(saveEmployee, null);
   const v = state?.values ?? initial;
   const val = (k: string) => (typeof v[k] === "string" ? (v[k] as string) : "");
@@ -42,7 +41,8 @@ export function EmployeeForm({ initial, stores, shifts, id }: { initial: FormVal
           <label>Employment status
             <select name="employment_status" defaultValue={val("employment_status")}>
               <option value="">Not set</option>
-              {EMPLOYMENT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+              {statuses.map((s) => <option key={s} value={s}>{s}</option>)}
+              {val("employment_status") && !statuses.includes(val("employment_status")) && <option value={val("employment_status")}>{val("employment_status")}</option>}
             </select>
           </label>
           <label>Store *

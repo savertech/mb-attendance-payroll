@@ -2,6 +2,7 @@
 export const SETTINGS_TABS = [
   { href: "/settings/stores-shifts", label: "Stores & shifts" },
   { href: "/settings/deduction-types", label: "Deduction Type" },
+  { href: "/settings/employment-status", label: "Employment Status" },
   { href: "/settings/payroll-cutoff", label: "Payroll Cut-off", adminOnly: true },
   { href: "/settings/accounts", label: "Accounts", adminOnly: true },
 ];

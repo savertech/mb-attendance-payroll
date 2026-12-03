@@ -2,7 +2,7 @@ import Link from "next/link";
 import { sql } from "@/lib/db";
 import { peso } from "../format";
 import { currentAccount } from "@/lib/accounts";
-import { EMPLOYMENT_STATUSES, ensureEmploymentStatusColumn } from "@/lib/employment-status";
+import { loadEmploymentStatuses } from "@/lib/employment-status";
 import { setEmploymentStatus } from "./actions";
 import { SelectAll } from "./select-all";
 
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Employees({ searchParams }: { searchParams: Promise<{ q?: string; store?: string; status?: string; emp?: string; msg?: string }> }) {
   const { q = "", store = "", status = "active", emp = "", msg } = await searchParams;
-  await ensureEmploymentStatusColumn();
+  const statuses = await loadEmploymentStatuses();
   const canEdit = (await currentAccount())?.role !== "supervisor";
   const back = `/employees?${new URLSearchParams({ q, store, status, emp })}`;
   const stores = await sql<{ id: string; name: string }[]>`select id, name from stores order by name`;
@@ -50,7 +50,7 @@ export default async function Employees({ searchParams }: { searchParams: Promis
         <label>Employment
           <select name="emp" defaultValue={emp}>
             <option value="">All</option>
-            {EMPLOYMENT_STATUSES.map((x) => <option key={x} value={x}>{x}</option>)}
+            {statuses.map((x) => <option key={x} value={x}>{x}</option>)}
             <option value="none">Not set</option>
           </select>
         </label>
@@ -61,11 +61,12 @@ export default async function Employees({ searchParams }: { searchParams: Promis
       {canEdit && rows.length > 0 && (
         <div className="toolbar bulk-emp">
           <span className="muted">For ticked employees, set employment status to</span>
-          <select name="employment_status" defaultValue="Regular" aria-label="Employment status">
-            {EMPLOYMENT_STATUSES.map((x) => <option key={x} value={x}>{x}</option>)}
+          <select name="employment_status" defaultValue={statuses[0] ?? ""} aria-label="Employment status">
+            {statuses.map((x) => <option key={x} value={x}>{x}</option>)}
             <option value="">Not set</option>
           </select>
           <button type="submit" className="secondary">Apply</button>
+          <Link className="link small-note" href="/settings/employment-status">Manage statuses</Link>
         </div>
       )}
       <div className="table-wrap">

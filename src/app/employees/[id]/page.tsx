@@ -22,7 +22,7 @@ export default async function EditEmployee({ params, searchParams }: { params: P
            emergency_contact, emergency_phone, active, separated_on::text, notes
     from employees where id = ${id}`;
   if (!e) notFound();
-  const { stores, shifts } = await formOptions();
+  const { stores, shifts, statuses } = await formOptions();
   const initial: FormValues = {};
   for (const [k, v] of Object.entries(e)) {
     if (k === "rest_days") initial[k] = (v as number[]).map(String);
@@ -48,7 +48,7 @@ export default async function EditEmployee({ params, searchParams }: { params: P
         </span>
       </div>
       {saved && <p className="notice">Saved.</p>}
-      <EmployeeForm id={id} initial={initial} stores={stores} shifts={shifts} />
+      <EmployeeForm id={id} initial={initial} stores={stores} shifts={shifts} statuses={statuses} />
       {me?.role === "admin" && (
         <DeleteEmployee
           id={id}

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { currentAccount } from "@/lib/accounts";
 import { formValues, parseEmployee, type FormValues } from "@/lib/employee-form";
-import { ensureEmploymentStatusColumn, isEmploymentStatus } from "@/lib/employment-status";
+import { ensureEmploymentStatusColumn, loadEmploymentStatuses } from "@/lib/employment-status";
 
 export interface SaveState {
   error: string;
@@ -20,6 +20,7 @@ export async function saveEmployee(prev: SaveState | null, fd: FormData): Promis
   if ("error" in parsed) return fail(parsed.error);
   const e = parsed.data;
   await ensureEmploymentStatusColumn();
+  if (e.employment_status && !(await loadEmploymentStatuses()).includes(e.employment_status)) return fail("Choose an employment status from the list.");
   const id = typeof values.id === "string" && /^[0-9a-f-]{36}$/i.test(values.id) ? values.id : null;
 
   let savedId: string;
@@ -98,7 +99,7 @@ export async function setEmploymentStatus(fd: FormData) {
     redirect(u.pathname + u.search);
   };
   if (!ids.length) to("Tick the employees to update first.");
-  if (st !== "" && !isEmploymentStatus(st)) to("Choose an employment status.");
+  if (st !== "" && !(await loadEmploymentStatuses()).includes(st)) to("Choose an employment status.");
   await ensureEmploymentStatusColumn();
   const res = await sql`update employees set employment_status = ${st || null}, updated_at = now() where id = any(${ids}::uuid[])`;
   revalidatePath("/employees");

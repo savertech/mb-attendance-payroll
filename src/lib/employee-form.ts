@@ -1,5 +1,4 @@
 // Validation for the employee profile form (pure, unit-tested).
-import { isEmploymentStatus } from "./employment-statuses";
 
 export interface EmployeeInput {
   employee_no: string;
@@ -77,8 +76,7 @@ export function parseEmployee(v: FormValues): { data: EmployeeInput } | { error:
   if (!(hours_per_day > 0 && hours_per_day <= 24)) return { error: "Hours per day must be between 1 and 24." };
   const device_user_id = opt("device_user_id", 24);
   if (device_user_id && !/^[A-Za-z0-9_-]{1,24}$/.test(device_user_id)) return { error: "Device ID can only have letters and numbers." };
-  const employment_status = s("employment_status") || null;
-  if (employment_status && !isEmploymentStatus(employment_status)) return { error: "Choose a valid employment status." };
+  const employment_status = opt("employment_status", 60); // checked against Settings → Employment Status when saving
   const email = opt("email");
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Email address looks wrong." };
 

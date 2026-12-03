@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export default async function NewEmployee({ searchParams }: { searchParams: Promise<{ store?: string }> }) {
   const { store = "" } = await searchParams;
-  const { stores, shifts } = await formOptions();
+  const { stores, shifts, statuses } = await formOptions();
   // Suggest the next employee number (E0001, E0002, ...).
   const [{ next }] = await sql<{ next: number }[]>`
     select coalesce(max(substring(employee_no from '^E(\\d+)$')::int), 0) + 1 as next from employees`;
@@ -21,6 +21,7 @@ export default async function NewEmployee({ searchParams }: { searchParams: Prom
         <EmployeeForm
           stores={stores}
           shifts={shifts}
+          statuses={statuses}
           initial={{ employee_no: `E${String(next).padStart(4, "0")}`, store_id: store, rate_type: "daily", hours_per_day: "8", active: "1", rest_days: ["0"] }}
         />
       )}

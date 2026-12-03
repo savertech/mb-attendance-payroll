@@ -1,6 +1,5 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
-import { EMPLOYMENT_STATUSES } from "@/lib/employment-statuses";
 
 export type PickEmp = { id: string; label: string; storeId: string; store: string; position: string | null; rateType: string; status: string | null };
 
@@ -85,6 +84,7 @@ function ManyPicker({ emps }: { emps: PickEmp[] }) {
   const guard = useRef<HTMLInputElement>(null);
 
   const stores = useMemo(() => [...new Map(emps.map((e) => [e.storeId, e.store])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [emps]);
+  const statuses = useMemo(() => [...new Set(emps.map((e) => e.status).filter((x): x is string => !!x))].sort(), [emps]);
   const positions = useMemo(() => [...new Set(emps.map((e) => e.position).filter((p): p is string => !!p))].sort(), [emps]);
   const shown = useMemo(() => {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -115,7 +115,7 @@ function ManyPicker({ emps }: { emps: PickEmp[] }) {
         )}
         <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by employment status">
           <option value="">All employment statuses</option>
-          {EMPLOYMENT_STATUSES.map((x) => <option key={x} value={x}>{x}</option>)}
+          {statuses.map((x) => <option key={x} value={x}>{x}</option>)}
           <option value="none">Status not set</option>
         </select>
         <select value={rateType} onChange={(e) => setRateType(e.target.value)} aria-label="Filter by pay type">

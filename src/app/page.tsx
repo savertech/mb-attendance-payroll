@@ -44,12 +44,20 @@ export default async function Home() {
                 <ul className="on-duty">
                   {on.map((r) => (
                     <li key={r.id}>
-                      <span className="who">{r.name}</span>
+                      <span className="who">{r.name}{r.atStoreId && <span className="chip away"> at {names.get(r.atStoreId) ?? "another store"}</span>}</span>
                       <span className="shift">{r.lateMinutes > 0 && <span className="chip warn">late {r.lateMinutes}m</span>}{r.shiftName ? `${r.shiftName} ` : ""}{r.shiftLabel}</span>
                     </li>
                   ))}
                 </ul>
               ) : <p className="muted none">No one clocked in</p>;
+            })()}
+            {(() => {
+              const visiting = rows.filter((r) => r.atStoreId === s.id && r.status === "on_duty");
+              return visiting.length > 0 && (
+                <p className="visiting">
+                  <b>Visiting:</b> {visiting.map((r) => `${r.name} (${names.get(r.storeId) ?? "other store"})`).join(", ")}
+                </p>
+              );
             })()}
             <div className="chips">
               {s.lateToday > 0 && <span className="chip warn">{s.lateToday} late</span>}

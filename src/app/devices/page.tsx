@@ -49,6 +49,11 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
           Device without Cloud Server? Use <a className="link" href="/import">Import attendance</a> with its USB download, or run the
           LAN pull script on a store PC (see <code>scripts/zk-pull.mjs</code>).
         </p>
+        <p className="muted">
+          <b>Working at another store:</b> an employee can clock in and out on any store&apos;s device or kiosk. Enroll them on that
+          device using the same user number as their <b>Biometric device ID</b> on their employee profile (for example 1006). Their
+          hours still count on their own payroll and schedule, and the dashboard shows which store they clocked in at.
+        </p>
       </section>
       <div className="table-wrap">
         <table>

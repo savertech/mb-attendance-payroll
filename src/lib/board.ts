@@ -25,6 +25,8 @@ export interface BoardRow {
   timeIn: Date | null;
   timeOut: Date | null;
   lateMinutes: number;
+  /** Set when today's punches came from another store's device (working at that store). */
+  atStoreId?: string;
 }
 
 const MIN = 60_000;

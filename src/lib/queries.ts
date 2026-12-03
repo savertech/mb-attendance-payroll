@@ -34,9 +34,10 @@ export async function loadBoard(now = new Date(), storeId?: string) {
   const ids = emps.map((e) => e.id);
   const since = new Date(now.getTime() - 36 * 3600_000);
   const punches = ids.length
-    ? await sql<{ employee_id: string; punched_at: Date }[]>`
-        select employee_id, punched_at from punches
-        where employee_id = any(${ids}::uuid[]) and punched_at >= ${since} and punched_at <= ${now}`
+    ? await sql<{ employee_id: string; punched_at: Date; store_id: string | null }[]>`
+        select p.employee_id, p.punched_at, d.store_id from punches p left join devices d on d.id = p.device_id
+        where p.employee_id = any(${ids}::uuid[]) and p.punched_at >= ${since} and p.punched_at <= ${now}
+        order by p.punched_at`
     : [];
   const roster = ids.length
     ? await sql<{ employee_id: string; work_date: string; start_time: string | null; end_time: string | null; break_minutes: number | null; shift_name: string | null }[]>`
@@ -61,7 +62,13 @@ export async function loadBoard(now = new Date(), storeId?: string) {
       ),
       punches: punches.filter((p) => p.employee_id === e.id).map((p) => new Date(p.punched_at)),
     };
-    return liveStatus(be, now, grace.get(e.store_id) ?? 15);
+    const row = liveStatus(be, now, grace.get(e.store_id) ?? 15);
+    // Clocked in at another store's device or kiosk: remember where, so the dashboard can show it.
+    if (row.timeIn && (row.status === "on_duty" || row.status === "clocked_out")) {
+      const last = punches.filter((p) => p.employee_id === e.id && new Date(p.punched_at) >= row.timeIn!).at(-1);
+      if (last?.store_id && last.store_id !== e.store_id) row.atStoreId = last.store_id;
+    }
+    return row;
   });
 
   const summaries: StoreSummary[] = stores

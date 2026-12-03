@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { loadBoard } from "@/lib/queries";
+import { sql } from "@/lib/db";
 import { Refresher } from "../../refresher";
 import { fmtNow, fmtTime, STATUS_LABEL } from "../../format";
 
@@ -15,6 +16,7 @@ export default async function StorePage({ params }: { params: Promise<{ id: stri
   const { rows, summaries } = await loadBoard(now, id);
   const store = summaries[0];
   if (!store) notFound();
+  const storeNames = new Map((await sql<{ id: string; name: string }[]>`select id, name from stores`).map((s) => [s.id, s.name]));
   rows.sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.name.localeCompare(b.name));
 
   return (
@@ -39,7 +41,7 @@ export default async function StorePage({ params }: { params: Promise<{ id: stri
           <tbody>
             {rows.map((r) => (
               <tr key={r.id}>
-                <td>{r.name}</td>
+                <td>{r.name}{r.atStoreId && <span className="chip away">at {storeNames.get(r.atStoreId) ?? "another store"}</span>}</td>
                 <td><span className={`chip s-${r.status}`}>{STATUS_LABEL[r.status]}</span></td>
                 <td>{r.shiftLabel}</td>
                 <td>{fmtTime(r.timeIn)}</td>

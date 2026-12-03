@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { DeleteDeduction } from "./delete-button";
+import { EmployeePicker } from "./employee-picker";
 import { sql } from "@/lib/db";
 import { manilaDate } from "@/lib/attendance";
 import { currentCutoff, cutoffByStart, cutoffLabel, cutoffOptions, withPayrolls } from "@/lib/deductions";
@@ -31,7 +32,7 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
 
   const [emps, types, stores, rows] = await Promise.all([
     sql<{ id: string; label: string }[]>`
-      select e.id, e.last_name || ', ' || e.first_name || ' (' || s.name || ')' as label
+      select e.id, e.last_name || ', ' || e.first_name || ' · ' || e.employee_no || ' (' || s.name || ')' as label
       from employees e join stores s on s.id = e.store_id where e.active order by e.last_name, e.first_name`,
     sql<{ id: string; name: string }[]>`select id, name from deduction_types order by name`,
     sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`,
@@ -69,10 +70,7 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
         <form action={addDeduction} className="deduction-form">
           <input type="hidden" name="back" value={backUrl} />
           <label>Employee
-            <select name="employee_id" required defaultValue="">
-              <option value="" disabled>Choose…</option>
-              {emps.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
-            </select>
+            <EmployeePicker emps={emps} />
           </label>
           <label>
             <span className="label-row">Deduction type <Link className="link" href="/settings/deduction-types">Manage types</Link></span>

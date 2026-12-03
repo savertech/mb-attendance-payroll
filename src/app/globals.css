@@ -216,3 +216,9 @@ details.row-edit label { display: flex; flex-direction: column; gap: 4px; }
 .danger-link { color: var(--bad); margin-left: 10px; }
 .delete-confirm { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; white-space: normal; max-width: 220px; font-size: 12px; text-align: right; }
 td.actions details.row-edit:not([open]) { display: inline-block; }
+.emp-picker { position: relative; }
+.emp-picker input { width: 100%; }
+.emp-picker-list { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 2px); max-height: 260px; overflow-y: auto; margin: 0; padding: 4px 0; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+.emp-picker-list { min-width: 320px; }
+.emp-picker-list li { padding: 6px 10px; cursor: pointer; font-size: 14px; color: var(--text); font-weight: 400; }
+.emp-picker-list li.hi { background: var(--chip); }

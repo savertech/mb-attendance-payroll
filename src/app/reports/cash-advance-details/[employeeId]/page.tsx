@@ -18,8 +18,8 @@ export default async function CashAdvanceStatement({ params }: { params: Promise
     select e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, e.active, e.hired_on::text
     from employees e join stores s on s.id = e.store_id where e.id = ${employeeId}`;
   if (!emp) notFound();
-  const { advances, payments, pending } = await loadCashAdvanceDetails({ employeeId });
-  const s = summarize(advances, pending);
+  const { advances, payments } = await loadCashAdvanceDetails({ employeeId });
+  const s = summarize(advances);
   const newestFirst = [...advances].reverse();
 
   return (
@@ -43,12 +43,10 @@ export default async function CashAdvanceStatement({ params }: { params: Promise
           <div><span className="muted">Cash advances</span><b>{s.count}</b></div>
           <div><span className="muted">Total granted</span><b>{peso(s.granted)}</b></div>
           <div><span className="muted">Total paid</span><b>{peso(s.paid)}</b></div>
-          {s.pending > 0 && <div><span className="muted">Pending (draft payroll)</span><b>{peso(s.pending)}</b></div>}
         </div>
         {newestFirst.length === 0 && <p className="muted">No cash advances.</p>}
         {newestFirst.map((a) => {
           const pays = payments.filter((p) => p.cash_advance_id === a.id);
-          const waiting = pending.filter((p) => p.cash_advance_id === a.id);
           let left = a.amount;
           return (
             <section key={a.id} className="time-record ca-advance">
@@ -71,14 +69,6 @@ export default async function CashAdvanceStatement({ params }: { params: Promise
                       </tr>
                     );
                   })}
-                  {waiting.map((p) => (
-                    <tr key={`w-${p.period_id}`} className="tr-day_off">
-                      <td>{fmt(p.pay_date)}</td>
-                      <td>{fmt(p.period_start)} – {fmt(p.period_end)} (not finalized yet)</td>
-                      <td className="num">{peso(p.amount)}</td>
-                      <td className="num">—</td>
-                    </tr>
-                  ))}
                   {a.status === "cancelled" && <tr className="tr-day_off"><td></td><td>Cancelled, remaining balance not collected</td><td className="num">—</td><td className="num">—</td></tr>}
                 </tbody>
                 <tfoot><tr><td colSpan={2}>Paid on this advance</td><td className="num">{peso(a.paid)}</td><td className="num">{a.status === "cancelled" ? "—" : peso(a.balance)}</td></tr></tfoot>

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { sql } from "@/lib/db";
-import { loadCashAdvanceDetails, summarize, type Advance, type Payment } from "@/lib/cash-advance-details";
+import { loadCashAdvanceDetails, summarize, type Advance } from "@/lib/cash-advance-details";
 import { peso } from "../../format";
 import { TableSearch } from "../../table-search";
 import { PrintButton } from "../../payroll/[id]/payslip/[employeeId]/print-button";
@@ -29,12 +29,11 @@ export default async function CashAdvanceDetails({ searchParams }: { searchParam
     return m;
   };
   const adv = group<Advance>(data.advances);
-  const pend = group<Payment>(data.pending);
   const rows = emps
-    .map((e) => ({ ...e, s: summarize(adv.get(e.id) ?? [], pend.get(e.id) ?? []) }))
+    .map((e) => ({ ...e, s: summarize(adv.get(e.id) ?? []) }))
     .filter((r) => show === "all" || r.s.balance > 0);
-  const t = rows.reduce((a, r) => ({ granted: a.granted + r.s.granted, paid: a.paid + r.s.paid, balance: a.balance + r.s.balance, pending: a.pending + r.s.pending }),
-    { granted: 0, paid: 0, balance: 0, pending: 0 });
+  const t = rows.reduce((a, r) => ({ granted: a.granted + r.s.granted, paid: a.paid + r.s.paid, balance: a.balance + r.s.balance }),
+    { granted: 0, paid: 0, balance: 0 });
   const storeName = stores.find((s) => s.id === store)?.name ?? "All stores";
 
   return (
@@ -57,25 +56,23 @@ export default async function CashAdvanceDetails({ searchParams }: { searchParam
       </form>
       <h2 className="report-title">Cash Advance Details · {storeName}</h2>
       <p className="muted">
-        Paid counts installments on finalized payrolls. Installments on a payroll that isn&apos;t finalized yet are shown as pending and
-        are not taken off the balance until it is. Click a name to see that employee&apos;s full history.
+        Paid counts installments on finalized payrolls only. Click a name to see that employee&apos;s full history.
       </p>
       <section className="kpis">
         <div className="kpi"><span>Employees</span><b>{rows.length}</b></div>
         <div className="kpi"><span>Total granted</span><b>{peso(t.granted)}</b></div>
         <div className="kpi"><span>Total paid</span><b>{peso(t.paid)}</b></div>
         <div className="kpi bad"><span>Remaining balance</span><b>{peso(t.balance)}</b></div>
-        {t.pending > 0 && <div className="kpi warn"><span>Pending (draft payroll)</span><b>{peso(t.pending)}</b></div>}
       </section>
       {rows.length > 0 && <TableSearch tableId="ca-details" placeholder="Search employee name, ID or store" />}
       <div className="table-wrap">
         <table id="ca-details" className="report">
           <thead><tr>
             <th>Employee</th><th>Store</th><th className="num">Advances</th><th>Last advance</th>
-            <th className="num">Granted</th><th className="num">Paid</th><th className="num">Pending</th><th className="num">Balance</th>
+            <th className="num">Granted</th><th className="num">Paid</th><th className="num">Balance</th>
           </tr></thead>
           <tbody>
-            {rows.length === 0 && <tr><td colSpan={8} className="muted">{show === "all" ? "No cash advances yet." : "No one has a remaining cash advance balance."}</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={7} className="muted">{show === "all" ? "No cash advances yet." : "No one has a remaining cash advance balance."}</td></tr>}
             {rows.map((r) => (
               <tr key={r.id} data-search={`${r.name} ${r.employee_no} ${r.store}`.toLowerCase()} className={r.active ? undefined : "inactive"}>
                 <td>
@@ -87,14 +84,12 @@ export default async function CashAdvanceDetails({ searchParams }: { searchParam
                 <td>{r.s.lastGranted ? fmt(r.s.lastGranted) : "—"}</td>
                 <td className="num">{peso(r.s.granted)}</td>
                 <td className="num">{peso(r.s.paid)}</td>
-                <td className="num">{r.s.pending ? peso(r.s.pending) : "—"}</td>
                 <td className="num"><b>{peso(r.s.balance)}</b></td>
               </tr>
             ))}
           </tbody>
           {rows.length > 0 && (
-            <tfoot><tr><td colSpan={4}>Total ({rows.length})</td><td className="num">{peso(t.granted)}</td><td className="num">{peso(t.paid)}</td>
-              <td className="num">{t.pending ? peso(t.pending) : "—"}</td><td className="num">{peso(t.balance)}</td></tr></tfoot>
+            <tfoot><tr><td colSpan={4}>Total ({rows.length})</td><td className="num">{peso(t.granted)}</td><td className="num">{peso(t.paid)}</td><td className="num">{peso(t.balance)}</td></tr></tfoot>
           )}
         </table>
       </div>

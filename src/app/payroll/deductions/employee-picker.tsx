@@ -1,12 +1,12 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
 
-type Emp = { id: string; label: string };
+export type PickEmp = { id: string; label: string; storeId: string; store: string; position: string | null; rateType: string };
 
-/** Type-to-search employee box. Submits the chosen employee's id as `name`. */
-export function EmployeePicker({ emps, name = "employee_id" }: { emps: Emp[]; name?: string }) {
+/** Type-to-search box for one employee. Submits the chosen id as `employee_id`. */
+function OnePicker({ emps }: { emps: PickEmp[] }) {
   const [text, setText] = useState("");
-  const [chosen, setChosen] = useState<Emp | null>(null);
+  const [chosen, setChosen] = useState<PickEmp | null>(null);
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -16,7 +16,7 @@ export function EmployeePicker({ emps, name = "employee_id" }: { emps: Emp[]; na
     return emps.filter((e) => words.every((w) => e.label.toLowerCase().includes(w))).slice(0, 50);
   }, [emps, text]);
 
-  const pick = (e: Emp) => {
+  const pick = (e: PickEmp) => {
     setChosen(e);
     setText(e.label);
     setOpen(false);
@@ -51,7 +51,7 @@ export function EmployeePicker({ emps, name = "employee_id" }: { emps: Emp[]; na
           else if (ev.key === "Escape") setOpen(false);
         }}
       />
-      <input type="hidden" name={name} value={chosen?.id ?? ""} />
+      <input type="hidden" name="employee_id" value={chosen?.id ?? ""} />
       {open && !chosen && (
         <ul className="emp-picker-list" role="listbox">
           {matches.length === 0 && <li className="muted">No employee matches.</li>}
@@ -69,6 +69,98 @@ export function EmployeePicker({ emps, name = "employee_id" }: { emps: Emp[]; na
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** Checklist of employees with store / position / pay type filters and Select all. Submits each as `employee_id`. */
+function ManyPicker({ emps }: { emps: PickEmp[] }) {
+  const [store, setStore] = useState("");
+  const [position, setPosition] = useState("");
+  const [rateType, setRateType] = useState("");
+  const [text, setText] = useState("");
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const guard = useRef<HTMLInputElement>(null);
+
+  const stores = useMemo(() => [...new Map(emps.map((e) => [e.storeId, e.store])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [emps]);
+  const positions = useMemo(() => [...new Set(emps.map((e) => e.position).filter((p): p is string => !!p))].sort(), [emps]);
+  const shown = useMemo(() => {
+    const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+    return emps.filter((e) =>
+      (!store || e.storeId === store) && (!position || e.position === position) && (!rateType || e.rateType === rateType) &&
+      words.every((w) => e.label.toLowerCase().includes(w)));
+  }, [emps, store, position, rateType, text]);
+
+  const update = (next: Set<string>) => {
+    setSel(next);
+    guard.current?.setCustomValidity(next.size ? "" : "Pick at least one employee.");
+  };
+  const allShownPicked = shown.length > 0 && shown.every((e) => sel.has(e.id));
+
+  return (
+    <div className="emp-many">
+      <div className="emp-many-filters">
+        <select value={store} onChange={(e) => setStore(e.target.value)} aria-label="Filter by store">
+          <option value="">All stores</option>
+          {stores.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+        {positions.length > 0 && (
+          <select value={position} onChange={(e) => setPosition(e.target.value)} aria-label="Filter by position">
+            <option value="">All positions</option>
+            {positions.map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+        )}
+        <select value={rateType} onChange={(e) => setRateType(e.target.value)} aria-label="Filter by pay type">
+          <option value="">Daily and hourly</option>
+          <option value="daily">Daily rate</option>
+          <option value="hourly">Hourly rate</option>
+        </select>
+        <input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search name or ID" aria-label="Search employees" />
+      </div>
+      <div className="emp-many-bar">
+        <button type="button" className="secondary small-btn" disabled={shown.length === 0} onClick={() => {
+          const next = new Set(sel);
+          if (allShownPicked) shown.forEach((e) => next.delete(e.id)); else shown.forEach((e) => next.add(e.id));
+          update(next);
+        }}>{allShownPicked ? "Unselect" : "Select"} all {shown.length} shown</button>
+        {sel.size > 0 && <button type="button" className="secondary small-btn" onClick={() => update(new Set())}>Clear</button>}
+        <b>{sel.size} selected</b>
+        {/* Invisible field that blocks submit while nothing is picked. */}
+        <input ref={guard} className="emp-many-guard" tabIndex={-1} aria-hidden value={sel.size ? "ok" : ""} onChange={() => {}} required />
+      </div>
+      <ul className="emp-many-list">
+        {shown.length === 0 && <li className="muted">No employees match these filters.</li>}
+        {shown.map((e) => (
+          <li key={e.id}>
+            <label className="check-label">
+              <input type="checkbox" checked={sel.has(e.id)} onChange={(ev) => {
+                const next = new Set(sel);
+                if (ev.target.checked) next.add(e.id); else next.delete(e.id);
+                update(next);
+              }} />
+              <span>{e.label}{e.position ? <span className="muted"> · {e.position}</span> : null}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      {[...sel].map((id) => <input key={id} type="hidden" name="employee_id" value={id} />)}
+    </div>
+  );
+}
+
+/** "Apply to" one employee (search box) or several (checklist with filters). */
+export function EmployeePicker({ emps }: { emps: PickEmp[] }) {
+  const [many, setMany] = useState(false);
+  return (
+    <div className={`emp-choose${many ? " many" : ""}`}>
+      <div className="label-row">
+        <span>Employee</span>
+        <span className="emp-mode" role="radiogroup" aria-label="Apply to">
+          <label><input type="radio" checked={!many} onChange={() => setMany(false)} /> One</label>
+          <label><input type="radio" checked={many} onChange={() => setMany(true)} /> Several</label>
+        </span>
+      </div>
+      {many ? <ManyPicker emps={emps} /> : <OnePicker emps={emps} />}
     </div>
   );
 }

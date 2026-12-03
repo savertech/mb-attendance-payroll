@@ -44,28 +44,32 @@ async function locked(cutoffStart: string | null): Promise<boolean> {
 export async function addDeduction(fd: FormData) {
   const me = await currentAccount();
   if (!me || me.role === "supervisor") redirect("/login");
-  const employeeId = String(fd.get("employee_id") ?? "");
+  const ids = [...new Set(fd.getAll("employee_id").map(String).filter((x) => UUID.test(x)))];
   const typeName = await typeNameOf(fd);
   const amount = amountOf(fd);
   const applies = String(fd.get("applies") ?? "");
   const recurring = fd.get("recurring") === "on";
   const period = cutoffByStart(applies, await loadCutoffRules(), await loadPayrollCutoffs());
-  if (!UUID.test(employeeId)) back(fd, "Pick an employee.", true);
+  if (ids.length === 0) back(fd, "Pick at least one employee.", true);
   if (!typeName) back(fd, "Pick a deduction type. You can add types under Settings → Deduction Type.", true);
   if (amount === null) back(fd, "Enter an amount greater than zero.", true);
   if (!period) back(fd, "Pick the cutoff it applies to.", true);
   if (!recurring && (await locked(period.start))) {
     back(fd, `Payroll for ${cutoffLabel(period)} is already finalized. Pick a later cutoff, or have an admin reopen that payroll first.`, true);
   }
-  const [emp] = await sql<{ name: string }[]>`select first_name || ' ' || last_name as name from employees where id = ${employeeId}`;
-  if (!emp) back(fd, "Employee not found.", true);
+  const emps = await sql<{ id: string; name: string }[]>`
+    select id, first_name || ' ' || last_name as name from employees where id = any(${ids}::uuid[]) and active`;
+  if (emps.length === 0) back(fd, "Employee not found.", true);
 
-  await sql`
-    insert into employee_deductions (employee_id, deduction_type_id, amount, recurring, cutoff_start, remarks, created_by)
-    values (${employeeId}, ${String(fd.get("type_id"))}, ${amount}, ${recurring}, ${period.start}::date, ${remarksOf(fd)}, ${me.id})`;
+  const rows = emps.map((e) => ({
+    employee_id: e.id, deduction_type_id: String(fd.get("type_id")), amount, recurring,
+    cutoff_start: period.start, remarks: remarksOf(fd), created_by: me.id,
+  }));
+  await sql`insert into employee_deductions ${sql(rows, "employee_id", "deduction_type_id", "amount", "recurring", "cutoff_start", "remarks", "created_by")}`;
   revalidatePath(PAGE);
   const when = recurring ? `every cutoff from ${cutoffLabel(period)}` : cutoffLabel(period);
-  back(fd, `Added ${typeName} for ${emp.name} (${when}). Recompute that payroll to apply it.`);
+  const who = emps.length === 1 ? emps[0].name : `${emps.length} employees`;
+  back(fd, `Added ${typeName} for ${who} (${when}). Recompute that payroll to apply it.`);
 }
 
 export async function updateDeduction(fd: FormData) {

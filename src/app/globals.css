@@ -222,3 +222,19 @@ td.actions details.row-edit:not([open]) { display: inline-block; }
 .emp-picker-list { min-width: 320px; }
 .emp-picker-list li { padding: 6px 10px; cursor: pointer; font-size: 14px; color: var(--text); font-weight: 400; }
 .emp-picker-list li.hi { background: var(--chip); }
+.deduction-form .emp-field:has(.emp-choose.many) { grid-column: 1 / -1; }
+.emp-choose { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.emp-choose input, .emp-choose select { color: var(--text); }
+.emp-many-bar b, .emp-many-list { color: var(--text); }
+.emp-choose .label-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.emp-mode { display: inline-flex; gap: 10px; font-size: 12px; }
+.deduction-form .emp-mode label { flex-direction: row; align-items: center; gap: 4px; cursor: pointer; }
+.emp-mode input { width: 14px; height: 14px; margin: 0; }
+.emp-many { border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.emp-many-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.emp-many-filters input[type=search] { flex: 1; min-width: 180px; }
+.emp-many-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; position: relative; }
+.emp-many-guard { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.emp-many-list { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 2px 12px; }
+.deduction-form .emp-many-list .check-label { display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 3px 0; font-size: 14px; cursor: pointer; grid-column: auto; }
+.emp-many-list input[type=checkbox] { width: 16px; height: 16px; flex: none; }

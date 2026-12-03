@@ -31,8 +31,9 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
   options.sort((a, b) => a.start.localeCompare(b.start));
 
   const [emps, types, stores, rows] = await Promise.all([
-    sql<{ id: string; label: string }[]>`
-      select e.id, e.last_name || ', ' || e.first_name || ' · ' || e.employee_no || ' (' || s.name || ')' as label
+    sql<{ id: string; label: string; store_id: string; store: string; position: string | null; rate_type: string }[]>`
+      select e.id, e.last_name || ', ' || e.first_name || ' · ' || e.employee_no || ' (' || s.name || ')' as label,
+             e.store_id, s.name as store, nullif(trim(e.position), '') as position, e.rate_type
       from employees e join stores s on s.id = e.store_id where e.active order by e.last_name, e.first_name`,
     sql<{ id: string; name: string }[]>`select id, name from deduction_types order by name`,
     sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`,
@@ -69,9 +70,9 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
         <h2>Add a deduction</h2>
         <form action={addDeduction} className="deduction-form">
           <input type="hidden" name="back" value={backUrl} />
-          <label>Employee
-            <EmployeePicker emps={emps} />
-          </label>
+          <div className="emp-field">
+            <EmployeePicker emps={emps.map((e) => ({ id: e.id, label: e.label, storeId: e.store_id, store: e.store, position: e.position, rateType: e.rate_type }))} />
+          </div>
           <label>
             <span className="label-row">Deduction type <Link className="link" href="/settings/deduction-types">Manage types</Link></span>
             <select name="type_id" required defaultValue="">

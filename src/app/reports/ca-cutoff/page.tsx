@@ -66,7 +66,7 @@ export default async function CaPerCutoff({ searchParams }: { searchParams: Prom
       <section className="kpis">
         <div className="kpi"><span>New cash advances</span><b>{counted.length}</b></div>
         <div className="kpi"><span>Total amount</span><b>{peso(total)}</b></div>
-        <div className="kpi"><span>Total per cut-off</span><b>{peso(perCutoff)}</b></div>
+        <div className="kpi"><span>Total Payment This Cut-off</span><b>{peso(perCutoff)}</b></div>
       </section>
       <div className="table-wrap">
         <table className="report">

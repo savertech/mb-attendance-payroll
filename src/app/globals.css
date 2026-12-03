@@ -3,11 +3,29 @@
   --accent: #1f6feb; --good: #1a7f37; --good-bg: #e6f4ea; --warn: #9a6700; --warn-bg: #fff4d6;
   --bad: #c62828; --bad-bg: #fde7e7; --chip: #eef1f4; --danger-fill: #c62828;
 }
+/* Dark colours: follow the device unless the top-bar toggle picked light or dark (html[data-theme]). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #0f1216; --surface: #171b21; --text: #e7eaee; --muted: #9aa4af; --line: #2a3038;
     --accent: #58a6ff; --good: #56d364; --good-bg: #14301c; --warn: #e3b341; --warn-bg: #3a2e0f;
     --bad: #ff7b72; --bad-bg: #3d1716; --chip: #222831; --danger-fill: #da3633;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1216; --surface: #171b21; --text: #e7eaee; --muted: #9aa4af; --line: #2a3038;
+  --accent: #58a6ff; --good: #56d364; --good-bg: #14301c; --warn: #e3b341; --warn-bg: #3a2e0f;
+  --bad: #ff7b72; --bad-bg: #3d1716; --chip: #222831; --danger-fill: #da3633;
+  color-scheme: dark;
+}
+:root[data-theme="light"] { color-scheme: light; }
+/* Payslips and reports always print in light colours. */
+@media print {
+  :root, :root[data-theme="dark"], :root:not([data-theme="light"]) {
+    --bg: #ffffff; --surface: #ffffff; --text: #16191d; --muted: #5d6670; --line: #e3e6ea;
+    --accent: #1f6feb; --good: #1a7f37; --good-bg: #e6f4ea; --warn: #9a6700; --warn-bg: #fff4d6;
+    --bad: #c62828; --bad-bg: #fde7e7; --chip: #eef1f4; --danger-fill: #c62828;
+    color-scheme: light;
   }
 }
 * { box-sizing: border-box; }
@@ -239,3 +257,8 @@ td.actions details.row-edit:not([open]) { display: inline-block; }
 .deduction-form .emp-many-list .check-label { display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 3px 0; font-size: 14px; cursor: pointer; grid-column: auto; }
 .emp-many-list input[type=checkbox] { width: 16px; height: 16px; flex: none; }
 .bulk-emp { align-items: center; }
+
+.theme-toggle { background: none; border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 5px 10px; cursor: pointer; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.theme-toggle:hover { background: var(--chip); }
+.top .theme-slot { margin-left: auto; }
+.top .logout { margin-left: 0; }

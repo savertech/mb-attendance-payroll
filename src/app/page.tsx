@@ -16,7 +16,7 @@ export default async function Home() {
   return (
     <>
       <Refresher />
-      <div className="head">
+      <div className="head page-head">
         <h1>All stores</h1>
         <span className="muted">As of {fmtNow(now)} · refreshes every minute</span>
       </div>

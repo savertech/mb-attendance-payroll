@@ -2,7 +2,9 @@
 // The account and version are checked against the database on every request (see middleware.ts),
 // so changing a password or deactivating an account signs out its other sessions.
 
-export const SESSION_COOKIE = "mb_session";
+import { cookieName } from "./cookie-name";
+
+export const SESSION_COOKIE = cookieName("mb_session");
 const TTL_SECONDS = 12 * 3600;
 
 const enc = new TextEncoder();

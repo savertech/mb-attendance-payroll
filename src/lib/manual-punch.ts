@@ -1,8 +1,9 @@
 // Kiosk (employee ID + PIN) and admin manual punches, used until biometric devices are installed.
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypto";
 import { sql } from "./db";
+import { cookieName } from "./cookie-name";
 
-export const KIOSK_COOKIE = "mb_kiosk";
+export const KIOSK_COOKIE = cookieName("mb_kiosk");
 const MAX_FAILS = 5;
 const LOCK_MINUTES = 10;
 const DUPLICATE_WINDOW_MS = 2 * 60_000;

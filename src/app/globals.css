@@ -317,3 +317,22 @@ h2 { font-size: 18px; margin: 36px 0 12px; letter-spacing: -.01em; }
 .chip.away { margin-left: 6px; background: var(--accent-soft); color: var(--accent); font-size: 11px; }
 .card .visiting { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
 .card .visiting b { color: var(--accent); font-weight: 600; }
+
+/* Secondary buttons ("Show", "← Previous week", Sign out…): clearly look like buttons in both themes. */
+:root { --btn2-bg: #ffffff; --btn2-border: #c3c9d1; --btn2-hover: #eef2f7; --btn2-shadow: 0 1px 2px rgba(16,24,40,.10); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --btn2-bg: #222831; --btn2-border: #475162; --btn2-hover: #2c3440; --btn2-shadow: 0 1px 2px rgba(0,0,0,.5); } }
+:root[data-theme="dark"] { --btn2-bg: #222831; --btn2-border: #475162; --btn2-hover: #2c3440; --btn2-shadow: 0 1px 2px rgba(0,0,0,.5); }
+button.secondary, a.button-secondary, .theme-toggle {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: var(--btn2-bg); color: var(--text); border: 1px solid var(--btn2-border);
+  border-radius: 9px; padding: 7px 14px; font-weight: 600; cursor: pointer;
+  box-shadow: var(--btn2-shadow); transition: background .15s, border-color .15s, box-shadow .15s, transform .05s;
+}
+button.secondary:hover, a.button-secondary:hover, .theme-toggle:hover { background: var(--btn2-hover); border-color: var(--accent); }
+button.secondary:active, a.button-secondary:active, .theme-toggle:active { transform: translateY(1px); box-shadow: none; }
+button.secondary:focus-visible, a.button-secondary:focus-visible, .theme-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.secondary:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+button:not(.secondary):not(.link-button):not(.theme-toggle) { font-weight: 600; box-shadow: var(--btn2-shadow); transition: filter .15s, transform .05s; }
+button:not(.secondary):not(.link-button):not(.theme-toggle):hover { filter: brightness(1.08); }
+button:not(.secondary):not(.link-button):not(.theme-toggle):active { transform: translateY(1px); }
+button.secondary.small-btn { padding: 4px 12px; font-size: 13px; }

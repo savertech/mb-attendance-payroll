@@ -1,0 +1,136 @@
+import { redirect } from "next/navigation";
+import { sql } from "@/lib/db";
+import { createAccount, currentAccount, MIN_PASSWORD, parseRole, resetPassword, setActive, setRole } from "@/lib/accounts";
+import { fmtTime } from "../../format";
+
+export const dynamic = "force-dynamic";
+
+async function requireAdmin() {
+  const me = await currentAccount();
+  if (!me) redirect("/login");
+  if (me.role !== "admin") redirect("/");
+  return me;
+}
+
+const back = (msg: string, isError = false) => redirect(`/settings/accounts?${isError ? "error" : "msg"}=${encodeURIComponent(msg)}`);
+
+async function run(fn: () => Promise<unknown>, ok: string) {
+  try {
+    await fn();
+  } catch (e) {
+    back(e instanceof Error ? e.message : "Something went wrong.", true);
+  }
+  back(ok);
+}
+
+async function create(formData: FormData) {
+  "use server";
+  await requireAdmin();
+  const username = String(formData.get("username") ?? "");
+  await run(() => createAccount({
+    username,
+    displayName: String(formData.get("display_name") ?? ""),
+    role: parseRole(formData.get("role")),
+    password: String(formData.get("password") ?? ""),
+    storeIds: formData.getAll("store_ids").map(String),
+  }), `Account ${username} created. They will choose their own password at first sign-in.`);
+}
+
+async function reset(formData: FormData) {
+  "use server";
+  await requireAdmin();
+  await run(() => resetPassword(String(formData.get("id")), String(formData.get("password") ?? "")), "Temporary password set. They must change it at next sign-in.");
+}
+
+async function toggle(formData: FormData) {
+  "use server";
+  const me = await requireAdmin();
+  const active = formData.get("active") === "1";
+  await run(() => setActive(me, String(formData.get("id")), active), active ? "Account enabled." : "Account disabled and signed out.");
+}
+
+async function role(formData: FormData) {
+  "use server";
+  const me = await requireAdmin();
+  await run(() => setRole(me, String(formData.get("id")), parseRole(formData.get("role")), formData.getAll("store_ids").map(String)), "Role updated.");
+}
+
+export default async function Accounts({ searchParams }: { searchParams: Promise<{ msg?: string; error?: string }> }) {
+  const me = await requireAdmin();
+  const sp = await searchParams;
+  const stores = await sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`;
+  const assigned = await sql<{ account_id: string; store_id: string }[]>`select account_id, store_id from account_stores`;
+  const storesOf = (id: string) => assigned.filter((a) => a.account_id === id).map((a) => a.store_id);
+  const storePicker = (selected: string[], label: string) => (
+    <select name="store_ids" multiple defaultValue={selected} size={4} aria-label={label} className="multi">
+      {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+    </select>
+  );
+  const roleOptions = <><option value="user">User</option><option value="supervisor">Scheduling supervisor</option><option value="admin">Admin</option></>;
+  const rows = await sql<{ id: string; username: string; display_name: string; role: string; active: boolean; must_change_password: boolean; last_login_at: Date | null; locked_until: Date | null }[]>`
+    select id, username, display_name, role, active, must_change_password, last_login_at, locked_until
+    from accounts order by active desc, lower(username)`;
+  return (
+    <>
+      <p className="muted">Admins manage accounts. Users can do everything else. Scheduling supervisors can only build schedules for their stores (hold Ctrl to pick several).</p>
+      {sp.msg && <p className="notice">{sp.msg}</p>}
+      {sp.error && <p className="notice error">{sp.error}</p>}
+      <form action={create} className="card stack">
+        <h2>Create account</h2>
+        <div className="toolbar">
+          <label>Name<input name="display_name" required placeholder="e.g. Maria Santos" /></label>
+          <label>Username<input name="username" required pattern="[a-zA-Z0-9._\-]{3,32}" autoCapitalize="none" placeholder="e.g. maria" /></label>
+          <label>Temporary password<input name="password" type="text" required minLength={MIN_PASSWORD} autoComplete="off" /></label>
+          <label>Role<select name="role" defaultValue="user">{roleOptions}</select></label>
+          <label>Stores (supervisors only){storePicker([], "Stores for a new supervisor")}</label>
+          <button type="submit">Create account</button>
+        </div>
+        <p className="muted">To make an existing user a supervisor, set the role to Scheduling supervisor and save, then pick their stores and save again. Give the person their username and temporary password. They&apos;ll be asked to set their own password when they first sign in.</p>
+      </form>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th>Last sign-in</th><th>Reset password</th><th></th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className={r.active ? "" : "inactive"}>
+                <td>{r.display_name}{r.id === me.id && <span className="muted"> (you)</span>}</td>
+                <td>{r.username}</td>
+                <td>
+                  <form action={role} className="inline">
+                    <input type="hidden" name="id" value={r.id} />
+                    <select name="role" defaultValue={r.role} aria-label={`Role for ${r.username}`}>{roleOptions}</select>
+                    {r.role === "supervisor" && storePicker(storesOf(r.id), `Stores for ${r.username}`)}
+                    {r.role === "supervisor" && storesOf(r.id).length === 0 && <span className="chip p-draft">No stores yet</span>}
+                    <button type="submit" className="secondary">Save</button>
+                  </form>
+                </td>
+                <td>
+                  {!r.active ? <span className="chip p-cancelled">Disabled</span>
+                    : r.locked_until && new Date(r.locked_until) > new Date() ? <span className="chip p-rejected">Locked</span>
+                    : r.must_change_password ? <span className="chip p-draft">Must set password</span>
+                    : <span className="chip p-approved">Active</span>}
+                </td>
+                <td>{r.last_login_at ? `${new Date(r.last_login_at).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "Asia/Manila" })} ${fmtTime(new Date(r.last_login_at))}` : "Never"}</td>
+                <td>
+                  <form action={reset} className="inline">
+                    <input type="hidden" name="id" value={r.id} />
+                    <input name="password" type="text" minLength={MIN_PASSWORD} required placeholder="Temporary password" className="small" autoComplete="off" aria-label={`Temporary password for ${r.username}`} />
+                    <button type="submit" className="secondary">Reset</button>
+                  </form>
+                </td>
+                <td>
+                  {r.id !== me.id && (
+                    <form action={toggle}>
+                      <input type="hidden" name="id" value={r.id} /><input type="hidden" name="active" value={r.active ? "0" : "1"} />
+                      <button type="submit" className="secondary">{r.active ? "Disable" : "Enable"}</button>
+                    </form>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}

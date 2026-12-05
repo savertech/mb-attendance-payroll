@@ -1,0 +1,11 @@
+import { sql } from "@/lib/db";
+import { loadEmploymentStatuses } from "@/lib/employment-status";
+
+export async function formOptions() {
+  const stores = await sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`;
+  const shifts = await sql<{ id: string; name: string }[]>`
+    select id, name || ' (' || to_char(start_time, 'HH24:MI') || '–' || to_char(end_time, 'HH24:MI') || ')' as name
+    from shifts where active order by start_time`;
+  const statuses = await loadEmploymentStatuses();
+  return { stores, shifts, statuses };
+}

@@ -1,0 +1,111 @@
+import Link from "next/link";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { sql } from "@/lib/db";
+import { manilaDate } from "@/lib/attendance";
+import { ensureEmploymentStatusColumn } from "@/lib/employment-status";
+import { peso } from "../../format";
+import { TableSearch } from "../../table-search";
+import { EmployeePicker } from "../deductions/employee-picker";
+
+const PAGE = "/payroll/cash-advances";
+const UUID = /^[0-9a-f-]{36}$/i;
+const back = (msg: string, err = false): never => redirect(`${PAGE}?${new URLSearchParams({ msg, ...(err ? { err: "1" } : {}) })}`);
+
+export const dynamic = "force-dynamic";
+
+async function add(formData: FormData) {
+  "use server";
+  const ids = [...new Set(formData.getAll("employee_id").map(String).filter((x) => UUID.test(x)))];
+  // Several mode: each employee may have their own amount ("amt:<id>") and installment ("inst:<id>"); empty boxes use the main fields.
+  const num = (k: string) => { const raw = String(formData.get(k) ?? "").trim(); if (raw === "") return null; const n = Math.round(Number(raw) * 100) / 100; return n > 0 ? n : NaN; };
+  const mainAmount = num("amount"), mainInst = num("installment");
+  if (ids.length === 0) back("Pick at least one employee.", true);
+  const emps = await sql<{ id: string; name: string }[]>`
+    select id, first_name || ' ' || last_name as name from employees where id = any(${ids}::uuid[]) and active order by last_name`;
+  if (emps.length === 0) back("Those employees were not found.", true);
+  const each = emps.map((e) => ({ ...e, amount: num(`amt:${e.id}`) ?? mainAmount, installment: num(`inst:${e.id}`) ?? mainInst }));
+  const bad = each.filter((x) => !(Number(x.amount) > 0) || !(Number(x.installment) > 0));
+  if (bad.length) {
+    back(emps.length === 1 || bad.length === emps.length
+      ? "Not added: enter an amount and a per-cutoff installment greater than zero."
+      : `Not added: no amount or per-cutoff installment for ${bad.length <= 3 ? bad.map((x) => x.name).join(", ") : `${bad.length} employees`}. Type theirs or fill in the main boxes.`, true);
+  }
+  const note = String(formData.get("note") ?? "").trim().slice(0, 300) || null;
+  const granted_on = manilaDate(new Date());
+  const rows = each.map((x) => ({ employee_id: x.id, granted_on, amount: x.amount!, installment: Math.min(x.installment!, x.amount!), balance: x.amount!, note }));
+  await sql`insert into cash_advances ${sql(rows, "employee_id", "granted_on", "amount", "installment", "balance", "note")}`;
+  revalidatePath(PAGE);
+  const total = rows.reduce((t, r) => t + r.amount, 0);
+  back(emps.length === 1
+    ? `Added a ${peso(rows[0].amount)} cash advance for ${emps[0].name}.`
+    : `Added cash advances for ${emps.length} employees (${peso(total)} in total).`);
+}
+
+async function cancel(formData: FormData) {
+  "use server";
+  await sql`update cash_advances set status = 'cancelled' where id = ${String(formData.get("id"))} and status = 'active'`;
+  revalidatePath("/payroll/cash-advances");
+}
+
+export default async function CashAdvances({ searchParams }: { searchParams: Promise<{ msg?: string; err?: string; from?: string; to?: string }> }) {
+  const q = await searchParams;
+  // Optional Granted date range filter for the list.
+  const isDay = (v?: string) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? "") && !Number.isNaN(Date.parse(v!));
+  let from = isDay(q.from) ? q.from! : "", to = isDay(q.to) ? q.to! : "";
+  if (from && to && to < from) [from, to] = [to, from];
+  await ensureEmploymentStatusColumn();
+  const emps = await sql<{ id: string; label: string; store_id: string; store: string; position: string | null; rate_type: string; employment_status: string | null }[]>`
+    select e.id, e.last_name || ', ' || e.first_name || ' · ' || e.employee_no || ' (' || s.name || ')' as label,
+           e.store_id, s.name as store, nullif(trim(e.position), '') as position, e.rate_type, e.employment_status
+    from employees e join stores s on s.id = e.store_id where e.active order by e.last_name, e.first_name`;
+  const rows = await sql<{ id: string; name: string; employee_no: string; store: string; granted_on: string; amount: string; installment: string; balance: string; status: string; note: string | null }[]>`
+    select c.id, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, c.granted_on::text, c.amount::text,
+           c.installment::text, c.balance::text, c.status, c.note
+    from cash_advances c join employees e on e.id = c.employee_id join stores s on s.id = e.store_id
+    where true ${from ? sql`and c.granted_on >= ${from}::date` : sql``} ${to ? sql`and c.granted_on <= ${to}::date` : sql``}
+    order by (c.status = 'active') desc, c.granted_on desc`;
+  return (
+    <>
+      <p className="muted">Cash advances with an installment per cutoff. Installments are deducted each cutoff and applied when payroll is finalized.</p>
+      {q.msg && <p className={`notice${q.err ? " error" : ""}`}>{q.msg}</p>}
+      <section className="card stack">
+        <h2>Add a cash advance</h2>
+        <form action={add} className="deduction-form">
+          <div className="emp-field">
+            <EmployeePicker fields={[{ key: "amt", label: "Amount" }, { key: "inst", label: "Per cutoff" }]} emps={emps.map((e) => ({ id: e.id, label: e.label, storeId: e.store_id, store: e.store, position: e.position, rateType: e.rate_type, status: e.employment_status }))} />
+          </div>
+          <label>Amount (₱)<input type="number" name="amount" min="1" step="0.01" /></label>
+          <label>Per cutoff (₱)<input type="number" name="installment" min="1" step="0.01" /></label>
+          <label className="wide">Note<input name="note" maxLength={300} /></label>
+          <div><button type="submit">Add cash advance</button></div>
+        </form>
+      </section>
+      <form className="toolbar no-print" method="get">
+        <label>From<input type="date" name="from" defaultValue={from} /></label>
+        <label>To<input type="date" name="to" defaultValue={to} /></label>
+        <button type="submit" className="secondary">Filter</button>
+        {(from || to) && <Link className="button-secondary" href="/payroll/cash-advances">Show all</Link>}
+        {(from || to) && <span className="muted">{rows.length} cash advance{rows.length === 1 ? "" : "s"} granted {from && to ? `${from} to ${to}` : from ? `from ${from}` : `up to ${to}`}</span>}
+      </form>
+      {rows.length > 0 && <TableSearch tableId="cash-advances" placeholder="Search employee name, ID or store" />}
+      <div className="table-wrap">
+        <table id="cash-advances">
+          <thead><tr><th>Employee</th><th>Store</th><th>Granted</th><th className="num">Amount</th><th className="num">Per cutoff</th><th className="num">Balance</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            {rows.length === 0 && <tr><td colSpan={8} className="muted">{from || to ? "No cash advances granted in these dates." : "No cash advances."}</td></tr>}
+            {rows.map((r) => (
+              <tr key={r.id} data-search={`${r.name} ${r.employee_no} ${r.store}`.toLowerCase()}>
+                <td>{r.name} <span className="muted">{r.employee_no}</span>{r.note && <div className="muted">{r.note}</div>}</td><td>{r.store}</td><td>{r.granted_on}</td>
+                <td className="num">{peso(Number(r.amount))}</td><td className="num">{peso(Number(r.installment))}</td>
+                <td className="num"><b>{peso(Number(r.balance))}</b></td>
+                <td><span className={`chip p-${r.status}`}>{r.status}</span></td>
+                <td>{r.status === "active" && <form action={cancel}><input type="hidden" name="id" value={r.id} /><button className="secondary" type="submit">Cancel</button></form>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}

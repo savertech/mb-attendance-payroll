@@ -28,6 +28,7 @@ export interface CashAdvance {
 export interface OtherDeduction {
   label: string;
   amount: number;
+  remarks?: string; // shown on the payslip
 }
 
 export interface PayrollOptions {
@@ -36,6 +37,8 @@ export interface PayrollOptions {
   cutoff: 1 | 2; // 1 = 1st-15th (paid 15th), 2 = 16th-end (paid 30th)
   /** Monthly compensation used for SSS/PhilHealth/Pag-IBIG. Defaults to this cutoff's basic earnings x 2. */
   monthlyBasis?: number;
+  /** Holiday pay entered by payroll staff (Payroll → Holiday pay), added as is. No automatic holiday rate. */
+  holidayPayAmount?: number;
 }
 
 /** DOLE premium multipliers for work on a given day (first 8 hours). */
@@ -114,6 +117,7 @@ export function computePayroll(
     nd += d.nightDiffMinutes * perMin * m * 0.1 + d.overtimeNightDiffMinutes * perMin * om * 0.1;
   }
 
+  holiday += opts.holidayPayAmount ?? 0;
   basic = r2(basic); lateUt = r2(lateUt); premium = r2(premium);
   holiday = r2(holiday); ot = r2(ot); nd = r2(nd);
   const gross = r2(basic - lateUt + premium + holiday + ot + nd);

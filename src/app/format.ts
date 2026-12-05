@@ -10,3 +10,5 @@ export const STATUS_LABEL = {
   scheduled: "Scheduled",
   day_off: "Day off",
 } as const;
+export const peso = (n: number) =>
+  n.toLocaleString("en-PH", { style: "currency", currency: "PHP", minimumFractionDigits: 2 });

@@ -1,0 +1,285 @@
+// Builds attendance and payroll for one period from the database.
+import type { TransactionSql } from "postgres";
+import { sql } from "./db";
+import { computeDay, manilaDate, matchShift, type Shift } from "./attendance";
+import { loadActiveShifts, loadAutoMatchShift } from "./attendance-settings";
+import { loadHolidayDecisions } from "./holiday-pay";
+import { computePayroll, type DayType, type PayDay } from "./payroll";
+import { datesBetween, dayOfWeek } from "./periods";
+
+const hhmm = (t: string) => t.slice(0, 5);
+
+interface PeriodRow {
+  id: string;
+  period_start: string;
+  period_end: string;
+  cutoff: 1 | 2;
+  status: string;
+}
+
+export async function getPeriod(id: string) {
+  const [p] = await sql<PeriodRow[]>`
+    select id, period_start::text, period_end::text, cutoff, status from payroll_periods where id = ${id}`;
+  return p;
+}
+
+/** Other deductions for a period: one-offs for this cutoff, plus recurring ones that have started by this cutoff. */
+export function otherDeductionsFor(period: Pick<PeriodRow, "id" | "period_start" | "period_end">, opts: { stoppedAfterwards?: boolean } = {}) {
+  // stoppedAfterwards: also count repeating deductions that were stopped after this period ended (they applied to it).
+  return sql<{ employee_id: string; name: string; amount: string; remarks: string | null }[]>`
+    select d.employee_id, t.name, d.amount::text, d.remarks from employee_deductions d join deduction_types t on t.id = d.deduction_type_id
+    where (d.active ${opts.stoppedAfterwards ? sql`or (d.recurring and d.updated_at >= (${period.period_end}::date + 1)::timestamp at time zone 'Asia/Manila')` : sql``}) and (
+      (d.recurring and (d.cutoff_start is null or d.cutoff_start <= ${period.period_start}::date))
+      or (not d.recurring and (d.cutoff_start = ${period.period_start}::date or d.period_id = ${period.id})))
+    order by d.created_at`;
+}
+
+/**
+ * Employees whose computed payroll no longer matches the deductions on file for this period
+ * (a deduction was added, edited or removed after the last compute).
+ */
+export async function staleDeductions(periodId: string): Promise<string[]> {
+  const period = await getPeriod(periodId);
+  if (!period) return [];
+  const [items, current] = await Promise.all([
+    sql<{ employee_id: string; name: string; details: { otherDeductions?: { label: string; amount: number; remarks?: string }[] } }[]>`
+      select i.employee_id, e.first_name || ' ' || e.last_name as name, i.details
+      from payroll_items i join employees e on e.id = i.employee_id where i.period_id = ${periodId}`,
+    otherDeductionsFor(period, { stoppedAfterwards: period.status !== "draft" }),
+  ]);
+  if (items.length === 0) return [];
+  // Compare type, amount and remarks, so edits that keep the total the same are caught too.
+  const sig = (xs: { label: string; amount: number; remarks?: string | null }[]) =>
+    xs.map((x) => `${x.label}|${Number(x.amount).toFixed(2)}|${x.remarks ?? ""}`).sort().join("\n");
+  const want = new Map<string, { label: string; amount: number; remarks: string | null }[]>();
+  for (const d of current) {
+    const list = want.get(d.employee_id) ?? [];
+    list.push({ label: d.name, amount: Number(d.amount), remarks: d.remarks });
+    want.set(d.employee_id, list);
+  }
+  return items
+    .filter((i) => sig(i.details.otherDeductions ?? []) !== sig(want.get(i.employee_id) ?? []))
+    .map((i) => i.name);
+}
+
+/** (Re)compute attendance_days and payroll_items for a draft period. */
+export async function runPayroll(periodId: string): Promise<{ employees: number; warnings: number }> {
+  const period = await getPeriod(periodId);
+  if (!period) throw new Error("Period not found");
+  if (period.status !== "draft") throw new Error("Only draft periods can be recomputed");
+  const dates = datesBetween(period.period_start, period.period_end);
+  const from = new Date(`${period.period_start}T00:00:00+08:00`).getTime() - 12 * 3600_000;
+  const to = new Date(`${period.period_end}T23:59:59+08:00`).getTime() + 36 * 3600_000;
+
+  const emps = await sql<{
+    id: string; store_id: string; rest_days: number[]; rate_type: "hourly" | "daily"; rate: string;
+    hours_per_day: string; minimum_wage_earner: boolean; start_time: string | null; end_time: string | null;
+    break_minutes: number | null; grace_minutes: number; min_overtime_minutes: number; shift_name: string | null;
+  }[]>`
+    select e.id, e.store_id, e.rest_days, e.rate_type, e.rate::text, e.hours_per_day::text, e.minimum_wage_earner, s.name as shift_name,
+           s.start_time::text, s.end_time::text, s.break_minutes, st.grace_minutes, st.min_overtime_minutes
+    from employees e join stores st on st.id = e.store_id left join shifts s on s.id = e.shift_id
+    where e.active`;
+  const ids = emps.map((e) => e.id);
+  if (ids.length === 0) return { employees: 0, warnings: 0 };
+
+  const [punches, overrides, ot, holidays, advances, deductions, activeShifts, autoOn, holidayDecisions] = await Promise.all([
+    sql<{ employee_id: string; punched_at: Date }[]>`
+      select employee_id, punched_at from punches
+      where employee_id = any(${ids}::uuid[]) and punched_at between ${new Date(from)} and ${new Date(to)}`,
+    sql<{ employee_id: string; work_date: string; shift_name: string | null; start_time: string | null; end_time: string | null; break_minutes: number | null }[]>`
+      select o.employee_id, o.work_date::text, s.name as shift_name, s.start_time::text, s.end_time::text, s.break_minutes
+      from schedule_overrides o left join shifts s on s.id = o.shift_id
+      where o.work_date between ${period.period_start} and ${period.period_end}`,
+    sql<{ employee_id: string; work_date: string; minutes: number }[]>`
+      select employee_id, work_date::text, minutes from overtime_requests
+      where status = 'approved' and work_date between ${period.period_start} and ${period.period_end}`,
+    sql<{ holiday_date: string; name: string; kind: DayType; store_id: string | null }[]>`
+      select holiday_date::text, name, kind, store_id from holidays
+      where holiday_date between ${period.period_start} and ${period.period_end}`,
+    sql<{ id: string; employee_id: string; balance: string; installment: string }[]>`
+      select id, employee_id, balance::text, installment::text from cash_advances
+      where status = 'active' and balance > 0 order by granted_on`,
+    otherDeductionsFor(period, { stoppedAfterwards: period.status !== "draft" }),
+    loadActiveShifts(),
+    loadAutoMatchShift(),
+    loadHolidayDecisions(period.period_start, period.period_end),
+  ]);
+  const holidayDecision = new Map(holidayDecisions.map((d) => [`${d.employee_id}|${d.work_date}`, d]));
+  const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" });
+  const fmtT = (t: Date) => t.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
+  const label = (sh: Shift) => `${sh.name ? `${sh.name} ` : ""}${sh.start}–${sh.end}`;
+
+  // Compute everything in memory first, then write it with a few bulk statements. Writing row by row meant
+  // ~1,300 round trips to the database, which takes minutes over the internet to Supabase.
+  let warnings = 0;
+  const dayRows: Record<string, unknown>[] = [];
+  const itemRows: Record<string, unknown>[] = [];
+  const dayRow = (employeeId: string, storeId: string, d: ReturnType<typeof computeDay>, status: string = d.status) => ({
+    employee_id: employeeId, work_date: d.date, store_id: storeId, status, time_in: d.timeIn, time_out: d.timeOut,
+    scheduled_minutes: d.scheduledMinutes, regular_minutes: d.regularMinutes, late_minutes: d.lateMinutes,
+    undertime_minutes: d.undertimeMinutes, overtime_claimable_minutes: d.overtimeClaimableMinutes,
+    overtime_approved_minutes: d.overtimeApprovedMinutes, night_diff_minutes: d.nightDiffMinutes,
+    overtime_night_diff_minutes: d.overtimeNightDiffMinutes,
+  });
+  const by = <T extends { employee_id: string }>(rows: readonly T[]) => {
+    const m = new Map<string, T[]>();
+    for (const r of rows) (m.get(r.employee_id) ?? m.set(r.employee_id, []).get(r.employee_id)!).push(r);
+    return m;
+  };
+  const punchesBy = by(punches), overridesBy = by(overrides), otBy = by(ot), advancesBy = by(advances), deductionsBy = by(deductions);
+
+  for (const e of emps) {
+    const days: PayDay[] = [];
+    const myPunches = (punchesBy.get(e.id) ?? []).map((p) => new Date(p.punched_at));
+    const myOverrides = overridesBy.get(e.id) ?? [];
+    const myOt = otBy.get(e.id) ?? [];
+    // Schedule check for the payroll page: days worked on another shift than scheduled, and days off with time records.
+    const scheduleNotes: string[] = [];
+    const holidayNotes: string[] = [];
+    let holidayPay = 0;
+    for (const date of dates) {
+      const ov = myOverrides.find((o) => o.work_date === date);
+      const shiftSrc = ov ?? e;
+      const off = ov ? ov.start_time === null : e.rest_days.includes(dayOfWeek(date));
+      if (!shiftSrc.start_time || !shiftSrc.end_time) {
+        // Day off with no shift: count only if they actually worked (uses the regular shift if any).
+        if (!e.start_time || !e.end_time) {
+          const ps = myPunches.filter((p) => manilaDate(p) === date).sort((a, b) => a.getTime() - b.getTime());
+          if (ps.length) scheduleNotes.push(`${fmtDay(date)}: scheduled day off but clocked in at ${fmtT(ps[0])}. No regular shift is set for this employee, so it is not paid. Set a shift for that day in Schedule.`);
+          continue;
+        }
+      }
+      let shift: Shift = {
+        start: hhmm((shiftSrc.start_time ?? e.start_time)!),
+        end: hhmm((shiftSrc.end_time ?? e.end_time)!),
+        breakMinutes: shiftSrc.break_minutes ?? e.break_minutes ?? 60,
+      };
+      shift.name = (ov?.start_time ? ov.shift_name : e.shift_name) ?? undefined;
+      // Worked a different shift than scheduled (e.g. Closing instead of Opening): count it against that shift when the
+      // setting is on, and always list it on the payroll page.
+      if (!off && activeShifts.length) {
+        const m = matchShift(date, shift, activeShifts, myPunches);
+        if (m.switched) {
+          scheduleNotes.push(autoOn
+            ? `${fmtDay(date)}: scheduled ${label(shift)} but time in/out match ${label(m.shift)}. Counted as ${m.shift.name ?? "that shift"} (automatic shift switch is on).`
+            : `${fmtDay(date)}: scheduled ${label(shift)} but time in/out match ${label(m.shift)}. Counted against the scheduled shift (late / overtime). Change that day in Schedule, or turn on the automatic shift switch, then recompute.`);
+          if (autoOn) shift = m.shift;
+        }
+      }
+      const approved = myOt.filter((o) => o.work_date === date).reduce((a, o) => a + o.minutes, 0);
+      const result = computeDay(date, shift, myPunches, { graceMinutes: e.grace_minutes, minOvertimeMinutes: e.min_overtime_minutes }, approved);
+      const hol = holidays.find((h) => h.holiday_date === date && (!h.store_id || h.store_id === e.store_id));
+      // No automatic holiday rate: every day is paid as a regular day, plus the holiday pay amount payroll staff
+      // entered and approved for that employee-day (Payroll → Holiday pay).
+      const dayType: DayType = "regular";
+      const decision = hol ? holidayDecision.get(`${e.id}|${date}`) : undefined;
+      const holidayPayable = hol && (result.status === "present" || (result.status === "absent" && !off && hol.kind !== "special"));
+      if (hol && holidayPayable) {
+        if (decision?.status === "approved") holidayPay += decision.amount;
+        else holidayNotes.push(`${fmtDay(date)} (${hol.name}): ${result.status === "present" ? "worked" : "not worked"}, holiday pay ${decision?.status === "rejected" ? "rejected" : "not entered yet"}. Paid as a regular day.`);
+      }
+      if (off && result.status === "absent" && dayType === "regular") {
+        dayRows.push(dayRow(e.id, e.store_id, result, "day_off"));
+        continue;
+      }
+      if (off && result.status !== "absent") {
+        scheduleNotes.push(result.status === "present"
+          ? `${fmtDay(date)}: scheduled day off but has time in ${fmtT(result.timeIn!)} and out ${fmtT(result.timeOut!)}. Paid at the regular day rate. If they really swapped days, change the schedule and recompute.`
+          : `${fmtDay(date)}: scheduled day off but has only one punch (${fmtT(result.timeIn!)}). Not paid until the missing time is added.`);
+      }
+      // A worked day off: late/undertime don't apply; paid at the normal day rate (see below).
+      const r = off && result.status === "present" ? { ...result, lateMinutes: 0, undertimeMinutes: 0, regularMinutes: result.scheduledMinutes } : result;
+      dayRows.push(dayRow(e.id, e.store_id, r));
+      // Work on a scheduled day off is paid at the normal day rate, not the rest-day premium (owner's rule, Dec 2026).
+      // A holiday still gets its holiday rate. An absent day off keeps restDay so no holiday pay is given for it.
+      days.push({ result: r, dayType, restDay: off && r.status !== "present" });
+    }
+    const pay = computePayroll(
+      { rateType: e.rate_type, rate: Number(e.rate), hoursPerDay: Number(e.hours_per_day), minimumWageEarner: e.minimum_wage_earner },
+      days,
+      { contributionSchedule: "split", cutoff: period.cutoff, holidayPayAmount: holidayPay },
+      (advancesBy.get(e.id) ?? []).map((a) => ({ id: a.id, balance: Number(a.balance), installment: Number(a.installment) })),
+      (deductionsBy.get(e.id) ?? []).map((d) => ({ label: d.name, amount: Number(d.amount), ...(d.remarks ? { remarks: d.remarks } : {}) })),
+    );
+    warnings += pay.warnings.length;
+    itemRows.push({
+      period_id: periodId, employee_id: e.id, store_id: e.store_id, days_present: pay.daysPresent, regular_hours: pay.regularHours,
+      late_minutes: pay.lateMinutes, undertime_minutes: pay.undertimeMinutes, overtime_hours: pay.overtimeHours,
+      basic_pay: pay.basicPay, late_undertime_deduction: pay.lateUndertimeDeduction, premium_pay: pay.premiumPay,
+      holiday_pay: pay.holidayPay, overtime_pay: pay.overtimePay, night_diff_pay: pay.nightDiffPay, gross_pay: pay.grossPay,
+      sss_ee: pay.sss.employee, sss_er: pay.sss.employer, philhealth_ee: pay.philhealth.employee, philhealth_er: pay.philhealth.employer,
+      pagibig_ee: pay.pagibig.employee, pagibig_er: pay.pagibig.employer, withholding_tax: pay.withholdingTax,
+      cash_advance_total: pay.cashAdvanceDeductions.reduce((a, c) => a + c.amount, 0),
+      other_deductions_total: pay.otherDeductions.reduce((a, c) => a + c.amount, 0),
+      total_deductions: pay.totalDeductions, net_pay: pay.netPay,
+      details: sql.json({ cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings, scheduleNotes, holidayNotes } as never),
+    });
+  }
+
+  await sql.begin(async (tx) => {
+    // One recompute per period at a time; a second click waits for the first instead of fighting over the same rows.
+    await tx`select pg_advisory_xact_lock(hashtext(${"payroll:" + periodId}))`;
+    const [p] = await tx<{ status: string }[]>`select status from payroll_periods where id = ${periodId} for update`;
+    if (!p || p.status !== "draft") throw new Error("Only draft periods can be recomputed");
+    await tx`delete from payroll_items where period_id = ${periodId}`;
+    for (let i = 0; i < dayRows.length; i += 1000) await upsertDays(tx, dayRows.slice(i, i + 1000));
+    for (let i = 0; i < itemRows.length; i += 500) {
+      const chunk = itemRows.slice(i, i + 500);
+      await tx`insert into payroll_items ${tx(chunk as never, Object.keys(chunk[0]) as never)}`;
+    }
+  });
+  return { employees: emps.length, warnings };
+}
+
+type Tx = TransactionSql<Record<string, never>>;
+
+async function upsertDays(tx: Tx, rows: Record<string, unknown>[]) {
+  if (rows.length === 0) return;
+  await tx`
+    insert into attendance_days ${tx(rows as never, Object.keys(rows[0]) as never)}
+    on conflict (employee_id, work_date) do update set
+      store_id = excluded.store_id, status = excluded.status, time_in = excluded.time_in, time_out = excluded.time_out,
+      scheduled_minutes = excluded.scheduled_minutes, regular_minutes = excluded.regular_minutes, late_minutes = excluded.late_minutes,
+      undertime_minutes = excluded.undertime_minutes, overtime_claimable_minutes = excluded.overtime_claimable_minutes,
+      overtime_approved_minutes = excluded.overtime_approved_minutes, night_diff_minutes = excluded.night_diff_minutes,
+      overtime_night_diff_minutes = excluded.overtime_night_diff_minutes, computed_at = now()`;
+}
+
+/** Lock a period and apply cash advance installments to balances. */
+export async function finalizePayroll(periodId: string) {
+  await sql.begin(async (tx) => {
+    const [p] = await tx<{ status: string }[]>`select status from payroll_periods where id = ${periodId} for update`;
+    if (!p || p.status !== "draft") throw new Error("Only draft periods can be finalized");
+    const items = await tx<{ id: string; details: { cashAdvances?: { id: string; amount: number }[] } }[]>`
+      select id, details from payroll_items where period_id = ${periodId}`;
+    for (const it of items) {
+      for (const ca of it.details.cashAdvances ?? []) {
+        await tx`insert into cash_advance_payments (cash_advance_id, payroll_item_id, amount) values (${ca.id}, ${it.id}, ${ca.amount})`;
+        await tx`update cash_advances set balance = greatest(0, balance - ${ca.amount}),
+                   status = case when balance - ${ca.amount} <= 0 then 'paid' else status end where id = ${ca.id}`;
+      }
+    }
+    await tx`update payroll_periods set status = 'finalized' where id = ${periodId}`;
+  });
+}
+
+/**
+ * Reopen a finalized period so it can be corrected: undoes the cash-advance installments that
+ * finalizing applied, and sets the period back to draft. Recompute and finalize again afterwards.
+ */
+export async function reopenPayroll(periodId: string) {
+  await sql.begin(async (tx) => {
+    const [p] = await tx<{ status: string }[]>`select status from payroll_periods where id = ${periodId} for update`;
+    if (!p || p.status !== "finalized") throw new Error("Only finalized periods can be reopened");
+    const pays = await tx<{ cash_advance_id: string; amount: string }[]>`
+      select c.cash_advance_id, c.amount::text from cash_advance_payments c
+      join payroll_items i on i.id = c.payroll_item_id where i.period_id = ${periodId}`;
+    for (const c of pays) {
+      await tx`update cash_advances set balance = balance + ${c.amount}::numeric,
+                 status = case when status = 'paid' then 'active' else status end where id = ${c.cash_advance_id}`;
+    }
+    await tx`delete from cash_advance_payments c using payroll_items i where i.id = c.payroll_item_id and i.period_id = ${periodId}`;
+    await tx`update payroll_periods set status = 'draft' where id = ${periodId}`;
+  });
+}

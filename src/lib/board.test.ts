@@ -5,7 +5,7 @@ import { manilaTime } from "./attendance";
 const t = (hm: string, add = 0) => manilaTime("2026-12-01", hm, add); // a Tuesday
 const emp = (over: Partial<BoardEmployee> = {}): BoardEmployee => ({
   id: "e1", name: "Ana", storeId: "s1", shift: { start: "08:00", end: "17:00", breakMinutes: 60 },
-  restDays: [0], offDates: [], punches: [], ...over,
+  restDays: [0], punches: [], ...over,
 });
 
 describe("liveStatus", () => {
@@ -22,7 +22,24 @@ describe("liveStatus", () => {
   });
   it("rest day and override day off", () => {
     expect(liveStatus(emp({ restDays: [2] }), t("10:00")).status).toBe("day_off");
-    expect(liveStatus(emp({ offDates: ["2026-12-01"] }), t("10:00")).status).toBe("day_off");
+    expect(liveStatus(emp({ schedule: { "2026-12-01": null } }), t("10:00")).status).toBe("day_off");
+  });
+  it("no shift assigned but clocked in today counts as on duty", () => {
+    const e = emp({ shift: null, punches: [t("14:20")] });
+    expect(liveStatus(emp({ shift: null }), t("15:00")).status).toBe("day_off");
+    expect(liveStatus(e, t("15:00"))).toMatchObject({ status: "on_duty", shiftLabel: "No shift" });
+    expect(liveStatus(emp({ shift: null, punches: [t("14:20"), t("18:00")] }), t("19:00")).status).toBe("clocked_out");
+    // A punch from yesterday does not count for today
+    expect(liveStatus(emp({ shift: null, punches: [t("14:20", -1)] }), t("10:00")).status).toBe("day_off");
+    // Came in on a rest day
+    expect(liveStatus(emp({ restDays: [2], punches: [t("09:00")] }), t("10:00")).status).toBe("on_duty");
+  });
+  it("roster shift overrides the default shift and rest day", () => {
+    const late = { "2026-12-01": { start: "13:00", end: "22:00", breakMinutes: 60 } };
+    expect(liveStatus(emp({ schedule: late }), t("10:00")).status).toBe("scheduled");
+    expect(liveStatus(emp({ schedule: late, punches: [t("13:20")] }), t("14:00"))).toMatchObject({ status: "on_duty", lateMinutes: 20, shiftLabel: "13:00–22:00" });
+    // Working on a default rest day because the roster says so
+    expect(liveStatus(emp({ restDays: [2], schedule: late }), t("14:00")).status).toBe("late_not_in");
   });
   it("overnight shift still on duty after midnight", () => {
     const e = emp({ shift: { start: "22:00", end: "06:00", breakMinutes: 60 }, punches: [t("21:55")] });

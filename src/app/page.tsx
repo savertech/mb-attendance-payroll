@@ -16,18 +16,18 @@ export default async function Home() {
   return (
     <>
       <Refresher />
-      <div className="head">
+      <div className="head page-head">
         <h1>All stores</h1>
         <span className="muted">As of {fmtNow(now)} · refreshes every minute</span>
       </div>
 
       <section className="kpis">
-        <div className="kpi"><span>On duty now</span><b>{total("onDuty")}</b></div>
-        <div className="kpi"><span>Clocked out</span><b>{total("clockedOut")}</b></div>
-        <div className="kpi warn"><span>Late today</span><b>{total("lateToday")}</b></div>
-        <div className="kpi bad"><span>Not in yet</span><b>{total("lateNotIn")}</b></div>
-        <div className="kpi bad"><span>Absent</span><b>{total("absent")}</b></div>
         <div className="kpi"><span>Employees</span><b>{total("headcount")}</b></div>
+        <div className="kpi"><span>On duty now</span><b>{total("onDuty")}</b></div>
+        <div className="kpi warn"><span>Late today</span><b>{total("lateToday")}</b></div>
+        <div className="kpi bad"><span>Absent</span><b>{total("absent")}</b></div>
+        <div className="kpi bad"><span>Not in yet</span><b>{total("lateNotIn")}</b></div>
+        <div className="kpi"><span>Clocked out</span><b>{total("clockedOut")}</b></div>
       </section>
 
       <section className="grid">
@@ -38,13 +38,34 @@ export default async function Home() {
               <span className="muted">{s.area ?? s.code}</span>
             </div>
             <div className="big">{s.onDuty}<small> / {s.headcount - s.dayOff} on duty</small></div>
+            {(() => {
+              const on = rows.filter((r) => r.storeId === s.id && r.status === "on_duty").sort((a, b) => (a.shiftLabel + a.name).localeCompare(b.shiftLabel + b.name));
+              return on.length > 0 ? (
+                <ul className="on-duty">
+                  {on.map((r) => (
+                    <li key={r.id}>
+                      <span className="who">{r.name}{r.atStoreId && <span className="chip away"> at {names.get(r.atStoreId) ?? "another store"}</span>}</span>
+                      <span className="shift">{r.lateMinutes > 0 && <span className="chip warn">late {r.lateMinutes}m</span>}{r.shiftName ? `${r.shiftName} ` : ""}{r.shiftLabel}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="muted none">No one clocked in</p>;
+            })()}
+            {(() => {
+              const visiting = rows.filter((r) => r.atStoreId === s.id && r.status === "on_duty");
+              return visiting.length > 0 && (
+                <p className="visiting">
+                  <b>Visiting:</b> {visiting.map((r) => `${r.name} (${names.get(r.storeId) ?? "other store"})`).join(", ")}
+                </p>
+              );
+            })()}
             <div className="chips">
               {s.lateToday > 0 && <span className="chip warn">{s.lateToday} late</span>}
               {s.lateNotIn > 0 && <span className="chip bad">{s.lateNotIn} not in</span>}
               {s.absent > 0 && <span className="chip bad">{s.absent} absent</span>}
               {s.clockedOut > 0 && <span className="chip">{s.clockedOut} out</span>}
-              {s.dayOff > 0 && <span className="chip">{s.dayOff} off</span>}
             </div>
+            <p className="muted staff">{s.headcount} staff total{s.dayOff > 0 ? ` · ${s.dayOff} day off` : ""}</p>
           </Link>
         ))}
       </section>

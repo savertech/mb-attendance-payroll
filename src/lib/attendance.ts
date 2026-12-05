@@ -7,6 +7,7 @@ export interface Shift {
   start: string; // "HH:MM" local
   end: string; // "HH:MM" local; if <= start the shift ends the next day
   breakMinutes: number; // unpaid break inside the shift
+  name?: string; // display name, e.g. "Opening"
 }
 
 export interface AttendanceRules {
@@ -138,4 +139,37 @@ export function computeDay(
     nightDiffMinutes,
     overtimeNightDiffMinutes,
   };
+}
+
+/** How far a set of punches (sorted) is from a shift: minutes off at clock-in plus minutes off at clock-out. */
+export function shiftMismatch(date: string, shift: Shift, ps: Date[]): number {
+  const { start, end } = shiftBounds(date, shift);
+  const off = (a: Date, b: Date) => Math.abs(Math.round((a.getTime() - b.getTime()) / MIN));
+  return off(ps[0], start) + (ps.length > 1 ? off(ps[ps.length - 1], end) : 0);
+}
+
+/** Minimum minutes a scheduled shift must be off before switching, and how much better the other shift must fit. */
+export const AUTO_SHIFT_MIN_OFF = 90;
+export const AUTO_SHIFT_MIN_GAIN = 60;
+
+/**
+ * "Switch to the matching shift" (Settings → Stores & shifts): when someone clearly worked a different shift than
+ * scheduled (e.g. rostered Opening but clocked Closing hours), use the shift their punches fit best.
+ * Returns the scheduled shift when it fits well enough, nobody clocked, or no other shift fits clearly better.
+ */
+export function matchShift(date: string, scheduled: Shift, candidates: Shift[], punches: Date[]): { shift: Shift; switched: boolean } {
+  // The day's punches as the scheduled shift sees them; another shift must take all of them, so it can't
+  // match on only part of the day.
+  const ps = punchesForShift(date, scheduled, punches).sort((a, b) => a.getTime() - b.getTime());
+  if (ps.length === 0) return { shift: scheduled, switched: false };
+  const own = shiftMismatch(date, scheduled, ps);
+  if (own < AUTO_SHIFT_MIN_OFF) return { shift: scheduled, switched: false };
+  let best: Shift | null = null, bestScore = Infinity;
+  for (const c of candidates) {
+    if (c.start === scheduled.start && c.end === scheduled.end) continue;
+    if (punchesForShift(date, c, ps).length !== ps.length) continue;
+    const s = shiftMismatch(date, c, punchesForShift(date, c, punches).sort((a, b) => a.getTime() - b.getTime()));
+    if (s < bestScore) { best = c; bestScore = s; }
+  }
+  return best && bestScore + AUTO_SHIFT_MIN_GAIN <= own ? { shift: best, switched: true } : { shift: scheduled, switched: false };
 }

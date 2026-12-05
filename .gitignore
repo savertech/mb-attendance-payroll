@@ -2,3 +2,5 @@ node_modules
 .env*
 .next
 *.tsbuildinfo
+zk-downloads/
+backups/

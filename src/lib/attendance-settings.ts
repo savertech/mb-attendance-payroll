@@ -30,6 +30,11 @@ export async function saveAutoMatchShift(on: boolean, accountId: string) {
 /** Shifts that can be matched to (in use), or [] when the option is off. */
 export async function autoMatchCandidates(): Promise<Shift[]> {
   if (!(await loadAutoMatchShift())) return [];
+  return loadActiveShifts();
+}
+
+/** All shifts in use, for matching punches to a shift. */
+export async function loadActiveShifts(): Promise<Shift[]> {
   const rows = await sql<{ name: string; start_time: string; end_time: string; break_minutes: number }[]>`
     select name, to_char(start_time, 'HH24:MI') as start_time, to_char(end_time, 'HH24:MI') as end_time, break_minutes
     from shifts where active order by start_time`;

@@ -1,8 +1,8 @@
 // Builds attendance and payroll for one period from the database.
 import type { TransactionSql } from "postgres";
 import { sql } from "./db";
-import { computeDay, matchShift, type Shift } from "./attendance";
-import { autoMatchCandidates } from "./attendance-settings";
+import { computeDay, manilaDate, matchShift, type Shift } from "./attendance";
+import { loadActiveShifts, loadAutoMatchShift } from "./attendance-settings";
 import { computePayroll, type DayType, type PayDay } from "./payroll";
 import { datesBetween, dayOfWeek } from "./periods";
 
@@ -45,8 +45,12 @@ export async function staleDeductions(periodId: string): Promise<string[]> {
       select i.employee_id, e.first_name || ' ' || e.last_name as name, i.details
       from payroll_items i join employees e on e.id = i.employee_id where i.period_id = ${periodId}`,
     otherDeductionsFor(period, { stoppedAfterwards: period.status !== "draft" }),
-    autoMatchCandidates(),
+    loadActiveShifts(),
+    loadAutoMatchShift(),
   ]);
+  const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" });
+  const fmtT = (t: Date) => t.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
+  const label = (sh: Shift) => `${sh.name ? `${sh.name} ` : ""}${sh.start}–${sh.end}`;
   if (items.length === 0) return [];
   // Compare type, amount and remarks, so edits that keep the total the same are caught too.
   const sig = (xs: { label: string; amount: number; remarks?: string | null }[]) =>
@@ -74,21 +78,21 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
   const emps = await sql<{
     id: string; store_id: string; rest_days: number[]; rate_type: "hourly" | "daily"; rate: string;
     hours_per_day: string; minimum_wage_earner: boolean; start_time: string | null; end_time: string | null;
-    break_minutes: number | null; grace_minutes: number; min_overtime_minutes: number;
+    break_minutes: number | null; grace_minutes: number; min_overtime_minutes: number; shift_name: string | null;
   }[]>`
-    select e.id, e.store_id, e.rest_days, e.rate_type, e.rate::text, e.hours_per_day::text, e.minimum_wage_earner,
+    select e.id, e.store_id, e.rest_days, e.rate_type, e.rate::text, e.hours_per_day::text, e.minimum_wage_earner, s.name as shift_name,
            s.start_time::text, s.end_time::text, s.break_minutes, st.grace_minutes, st.min_overtime_minutes
     from employees e join stores st on st.id = e.store_id left join shifts s on s.id = e.shift_id
     where e.active`;
   const ids = emps.map((e) => e.id);
   if (ids.length === 0) return { employees: 0, warnings: 0 };
 
-  const [punches, overrides, ot, holidays, advances, deductions, autoShifts] = await Promise.all([
+  const [punches, overrides, ot, holidays, advances, deductions, activeShifts, autoOn] = await Promise.all([
     sql<{ employee_id: string; punched_at: Date }[]>`
       select employee_id, punched_at from punches
       where employee_id = any(${ids}::uuid[]) and punched_at between ${new Date(from)} and ${new Date(to)}`,
-    sql<{ employee_id: string; work_date: string; start_time: string | null; end_time: string | null; break_minutes: number | null }[]>`
-      select o.employee_id, o.work_date::text, s.start_time::text, s.end_time::text, s.break_minutes
+    sql<{ employee_id: string; work_date: string; shift_name: string | null; start_time: string | null; end_time: string | null; break_minutes: number | null }[]>`
+      select o.employee_id, o.work_date::text, s.name as shift_name, s.start_time::text, s.end_time::text, s.break_minutes
       from schedule_overrides o left join shifts s on s.id = o.shift_id
       where o.work_date between ${period.period_start} and ${period.period_end}`,
     sql<{ employee_id: string; work_date: string; minutes: number }[]>`
@@ -101,8 +105,12 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
       select id, employee_id, balance::text, installment::text from cash_advances
       where status = 'active' and balance > 0 order by granted_on`,
     otherDeductionsFor(period, { stoppedAfterwards: period.status !== "draft" }),
-    autoMatchCandidates(),
+    loadActiveShifts(),
+    loadAutoMatchShift(),
   ]);
+  const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" });
+  const fmtT = (t: Date) => t.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
+  const label = (sh: Shift) => `${sh.name ? `${sh.name} ` : ""}${sh.start}–${sh.end}`;
 
   // Compute everything in memory first, then write it with a few bulk statements. Writing row by row meant
   // ~1,300 round trips to the database, which takes minutes over the internet to Supabase.
@@ -128,21 +136,37 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
     const myPunches = (punchesBy.get(e.id) ?? []).map((p) => new Date(p.punched_at));
     const myOverrides = overridesBy.get(e.id) ?? [];
     const myOt = otBy.get(e.id) ?? [];
+    // Schedule check for the payroll page: days worked on another shift than scheduled, and days off with time records.
+    const scheduleNotes: string[] = [];
     for (const date of dates) {
       const ov = myOverrides.find((o) => o.work_date === date);
       const shiftSrc = ov ?? e;
       const off = ov ? ov.start_time === null : e.rest_days.includes(dayOfWeek(date));
       if (!shiftSrc.start_time || !shiftSrc.end_time) {
         // Day off with no shift: count only if they actually worked (uses the regular shift if any).
-        if (!e.start_time || !e.end_time) continue;
+        if (!e.start_time || !e.end_time) {
+          const ps = myPunches.filter((p) => manilaDate(p) === date).sort((a, b) => a.getTime() - b.getTime());
+          if (ps.length) scheduleNotes.push(`${fmtDay(date)}: scheduled day off but clocked in at ${fmtT(ps[0])}. No regular shift is set for this employee, so it is not paid. Set a shift for that day in Schedule.`);
+          continue;
+        }
       }
       let shift: Shift = {
         start: hhmm((shiftSrc.start_time ?? e.start_time)!),
         end: hhmm((shiftSrc.end_time ?? e.end_time)!),
         breakMinutes: shiftSrc.break_minutes ?? e.break_minutes ?? 60,
       };
-      // Worked a different shift than scheduled (e.g. Closing instead of Opening): count it against that shift.
-      if (!off && autoShifts.length) shift = matchShift(date, shift, autoShifts, myPunches).shift;
+      shift.name = (ov?.start_time ? ov.shift_name : e.shift_name) ?? undefined;
+      // Worked a different shift than scheduled (e.g. Closing instead of Opening): count it against that shift when the
+      // setting is on, and always list it on the payroll page.
+      if (!off && activeShifts.length) {
+        const m = matchShift(date, shift, activeShifts, myPunches);
+        if (m.switched) {
+          scheduleNotes.push(autoOn
+            ? `${fmtDay(date)}: scheduled ${label(shift)} but time in/out match ${label(m.shift)}. Counted as ${m.shift.name ?? "that shift"} (automatic shift switch is on).`
+            : `${fmtDay(date)}: scheduled ${label(shift)} but time in/out match ${label(m.shift)}. Counted against the scheduled shift (late / overtime). Change that day in Schedule, or turn on the automatic shift switch, then recompute.`);
+          if (autoOn) shift = m.shift;
+        }
+      }
       const approved = myOt.filter((o) => o.work_date === date).reduce((a, o) => a + o.minutes, 0);
       const result = computeDay(date, shift, myPunches, { graceMinutes: e.grace_minutes, minOvertimeMinutes: e.min_overtime_minutes }, approved);
       const hol = holidays.find((h) => h.holiday_date === date && (!h.store_id || h.store_id === e.store_id));
@@ -150,6 +174,11 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
       if (off && result.status === "absent" && dayType === "regular") {
         dayRows.push(dayRow(e.id, e.store_id, result, "day_off"));
         continue;
+      }
+      if (off && result.status !== "absent") {
+        scheduleNotes.push(result.status === "present"
+          ? `${fmtDay(date)}: scheduled day off but has time in ${fmtT(result.timeIn!)} and out ${fmtT(result.timeOut!)}. Paid as rest-day work. If they really swapped days, change the schedule and recompute.`
+          : `${fmtDay(date)}: scheduled day off but has only one punch (${fmtT(result.timeIn!)}). Not paid until the missing time is added.`);
       }
       // A worked day off is paid at rest-day rates; late/undertime don't apply.
       const r = off && result.status === "present" ? { ...result, lateMinutes: 0, undertimeMinutes: 0, regularMinutes: result.scheduledMinutes } : result;
@@ -174,7 +203,7 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
       cash_advance_total: pay.cashAdvanceDeductions.reduce((a, c) => a + c.amount, 0),
       other_deductions_total: pay.otherDeductions.reduce((a, c) => a + c.amount, 0),
       total_deductions: pay.totalDeductions, net_pay: pay.netPay,
-      details: sql.json({ cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings } as never),
+      details: sql.json({ cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings, scheduleNotes } as never),
     });
   }
 

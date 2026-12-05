@@ -31,8 +31,9 @@ async function decide(fd: FormData) {
   const items = [...new Set(keys)].map((k) => { const [employeeId, date] = k.split("|"); return { employeeId, date }; })
     .filter((x) => UUID.test(x.employeeId ?? "") && /^\d{4}-\d{2}-\d{2}$/.test(x.date ?? ""));
   const back = String(fd.get("back") ?? PAGE);
-  const go = (m: string): never => redirect(`${back}${back.includes("?") ? "&" : "?"}msg=${encodeURIComponent(m)}`);
-  if (items.length === 0) go("Nothing selected.");
+  const go = (m: string, err = false): never =>
+    redirect(`${back}${back.includes("?") ? "&" : "?"}msg=${encodeURIComponent(m)}${err ? "&err=1" : ""}`);
+  if (items.length === 0) go("Not applied: nothing was selected.", true);
   // Amount: the one typed for all selected rows, or each row's own box. Holiday pay is never filled in automatically.
   const bulkAmount = String(fd.get("bulk_amount") ?? "").trim();
   const amountOf = (k: string) => {
@@ -42,7 +43,15 @@ async function decide(fd: FormData) {
   };
   if (decision === "approve") {
     const missing = items.filter((x) => amountOf(`${x.employeeId}|${x.date}`) === null);
-    if (missing.length) go(`Enter the holiday pay amount first (${missing.length} ${missing.length === 1 ? "row has" : "rows have"} no amount).`);
+    if (missing.length) {
+      // Nothing is saved when any row lacks an amount; name the rows so staff can fill them in.
+      const names = await sql<{ id: string; name: string }[]>`
+        select id::text, first_name || ' ' || last_name as name from employees where id = any(${missing.map((x) => x.employeeId)}::uuid[])`;
+      const byId = new Map(names.map((n) => [n.id, n.name]));
+      const list = missing.slice(0, 10).map((x) => `${byId.get(x.employeeId) ?? "Unknown"} (${fmtDate(x.date)})`).join(", ");
+      const more = missing.length > 10 ? ` and ${missing.length - 10} more` : "";
+      go(`Not applied: no holiday pay amount entered for ${list}${more}. Type an amount in the box (or in "Amount for selected") and approve again.`, true);
+    }
   }
   await ensureHolidayPayTable();
   await sql.begin(async (tx) => {
@@ -68,8 +77,8 @@ type Row = {
   att: string; time_in: Date | null; time_out: Date | null; status: string | null; amount: string | null;
 };
 
-export default async function HolidayPay({ searchParams }: { searchParams: Promise<{ msg?: string; show?: string; day?: string }> }) {
-  const { msg, show, day: dayParam } = await searchParams;
+export default async function HolidayPay({ searchParams }: { searchParams: Promise<{ msg?: string; err?: string; show?: string; day?: string }> }) {
+  const { msg, err, show, day: dayParam } = await searchParams;
   const all = show === "all";
   const day = /^\d{4}-\d{2}-\d{2}$/.test(dayParam ?? "") ? dayParam! : "";
   const qs = new URLSearchParams({ ...(all ? { show: "all" } : {}), ...(day ? { day } : {}) }).toString();
@@ -103,7 +112,9 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
         amount for all of them), then approve. Until then the day is paid as a regular day. The list fills in after a payroll
         is computed. Recompute payroll after deciding.
       </p>
-      {msg && <p className="notice">{msg}</p>}
+      {msg && (err
+        ? <p className="notice error flash" role="alert"><strong>⚠ {msg}</strong></p>
+        : <p className="notice">{msg}</p>)}
       <form className="toolbar no-print" method="get">
         <label>Holiday
           <select name="day" defaultValue={day}>

@@ -82,7 +82,7 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
               {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </label>
-          <label>Amount (₱)<input type="number" name="amount" min="0.01" step="0.01" required className="small" /></label>
+          <label>Amount (₱)<input type="number" name="amount" min="0.01" step="0.01" className="small" /></label>
           <label>Cutoff
             <select name="applies" defaultValue={defaultApplies}>
               {options.map((o) => <option key={o.start} value={o.start}>{cutoffLabel(o)}{o.start === current.start ? " (current)" : ""}</option>)}

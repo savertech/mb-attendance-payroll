@@ -81,6 +81,7 @@ function ManyPicker({ emps }: { emps: PickEmp[] }) {
   const [status, setStatus] = useState("");
   const [text, setText] = useState("");
   const [sel, setSel] = useState<Set<string>>(new Set());
+  const [amounts, setAmounts] = useState<Record<string, string>>({}); // per-employee amounts, kept if unticked and ticked again
   const guard = useRef<HTMLInputElement>(null);
 
   const stores = useMemo(() => [...new Map(emps.map((e) => [e.storeId, e.store])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [emps]);
@@ -152,6 +153,27 @@ function ManyPicker({ emps }: { emps: PickEmp[] }) {
         ))}
       </ul>
       {[...sel].map((id) => <input key={id} type="hidden" name="employee_id" value={id} />)}
+      {sel.size > 0 && (
+        <div className="emp-amounts">
+          <div className="emp-amounts-head">
+            <b>Amount for each selected employee</b>
+            <span className="muted">Leave a box empty to use the Amount below.</span>
+          </div>
+          <ul>
+            {emps.filter((e) => sel.has(e.id)).map((e) => (
+              <li key={e.id}>
+                <span className="emp-amounts-name">{e.label}</span>
+                <input type="number" name={`amt:${e.id}`} min="0.01" step="0.01" className="small" placeholder="Amount"
+                  value={amounts[e.id] ?? ""} onChange={(ev) => setAmounts({ ...amounts, [e.id]: ev.target.value })}
+                  aria-label={`Amount for ${e.label}`} />
+                <button type="button" className="link-button" aria-label={`Remove ${e.label}`} onClick={() => {
+                  const next = new Set(sel); next.delete(e.id); update(next);
+                }}>Remove</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

@@ -18,8 +18,8 @@ function back(fd: FormData, msg: string, error = false): never {
   redirect(url.pathname + url.search);
 }
 
-function amountOf(fd: FormData): number | null {
-  const n = Number(String(fd.get("amount") ?? "").replace(/,/g, ""));
+function amountOf(fd: FormData, key = "amount"): number | null {
+  const n = Number(String(fd.get(key) ?? "").replace(/,/g, ""));
   if (!Number.isFinite(n) || n <= 0 || n > 1_000_000) return null;
   return Math.round(n * 100) / 100;
 }
@@ -52,7 +52,17 @@ export async function addDeduction(fd: FormData) {
   const period = cutoffByStart(applies, await loadCutoffRules(), await loadPayrollCutoffs());
   if (ids.length === 0) back(fd, "Pick at least one employee.", true);
   if (!typeName) back(fd, "Pick a deduction type. You can add types under Settings → Deduction Type.", true);
-  if (amount === null) back(fd, "Enter an amount greater than zero.", true);
+  // Each employee can have their own amount (Several mode); an empty box uses the main Amount.
+  const own = (id: string) => (String(fd.get(`amt:${id}`) ?? "").trim() === "" ? null : amountOf(fd, `amt:${id}`));
+  const bad = ids.filter((id) => String(fd.get(`amt:${id}`) ?? "").trim() !== "" && own(id) === null);
+  if (bad.length) back(fd, `Not added: ${bad.length === 1 ? "one amount is" : `${bad.length} amounts are`} not a number greater than zero.`, true);
+  const missing = ids.filter((id) => own(id) === null && amount === null);
+  if (missing.length) {
+    const names = await sql<{ name: string }[]>`select first_name || ' ' || last_name as name from employees where id = any(${missing}::uuid[]) order by last_name`;
+    back(fd, missing.length === ids.length
+      ? "Not added: enter an amount greater than zero."
+      : `Not added: no amount for ${names.length <= 3 ? names.map((n) => n.name).join(", ") : `${names.length} employees`}. Type their amount or fill in the Amount box.`, true);
+  }
   if (!period) back(fd, "Pick the cutoff it applies to.", true);
   if (!recurring && (await locked(period.start))) {
     back(fd, `Payroll for ${cutoffLabel(period)} is already finalized. Pick a later cutoff, or have an admin reopen that payroll first.`, true);
@@ -62,7 +72,7 @@ export async function addDeduction(fd: FormData) {
   if (emps.length === 0) back(fd, "Employee not found.", true);
 
   const rows = emps.map((e) => ({
-    employee_id: e.id, deduction_type_id: String(fd.get("type_id")), amount, recurring,
+    employee_id: e.id, deduction_type_id: String(fd.get("type_id")), amount: own(e.id) ?? amount!, recurring,
     cutoff_start: period.start, remarks: remarksOf(fd), created_by: me.id,
   }));
   await sql`insert into employee_deductions ${sql(rows, "employee_id", "deduction_type_id", "amount", "recurring", "cutoff_start", "remarks", "created_by")}`;

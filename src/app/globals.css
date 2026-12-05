@@ -345,3 +345,6 @@ button.secondary.small-btn { padding: 4px 12px; font-size: 13px; }
 @keyframes notice-flash { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .notice.flash { animation: none; } }
 .notice.success { background: var(--good-bg); color: var(--good); border: 1px solid var(--good); }
+.row-with-delete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.row-with-delete { border-bottom: 1px solid var(--line); }
+.row-with-delete > .row-form { flex: 0 1 auto; border-bottom: 0; }

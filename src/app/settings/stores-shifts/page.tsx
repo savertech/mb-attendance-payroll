@@ -3,6 +3,8 @@ import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { currentAccount } from "@/lib/accounts";
 import { loadAutoMatchShift, saveAutoMatchShift } from "@/lib/attendance-settings";
+import { FlashNotice } from "../../flash-notice";
+import { DeleteRow } from "./delete-button";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +73,8 @@ async function saveAutoMatch(fd: FormData) {
 
 export default async function Settings({ searchParams }: { searchParams: Promise<{ msg?: string; error?: string }> }) {
   const sp = await searchParams;
+  const me = await currentAccount();
+  const isAdmin = me?.role === "admin";
   const stores = await sql<{ id: string; code: string; name: string; area: string | null; grace_minutes: number; min_overtime_minutes: number; active: boolean; staff: number }[]>`
     select s.*, (select count(*)::int from employees e where e.store_id = s.id and e.active) as staff from stores s order by s.active desc, s.name`;
   const shifts = await sql<{ id: string; name: string; start_time: string; end_time: string; break_minutes: number; active: boolean; staff: number }[]>`
@@ -80,7 +84,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
 
   const autoMatch = await loadAutoMatchShift();
   const storeRow = (s?: (typeof stores)[number]) => (
-    <form action={saveStore} className="inline row-form" key={s?.id ?? "new"}>
+    <div className="row-with-delete" key={s?.id ?? "new"}>
+    <form action={saveStore} className="inline row-form">
       {s && <input type="hidden" name="id" value={s.id} />}
       <input name="code" defaultValue={s?.code} placeholder="Code" className="xs" required aria-label="Store code" />
       <input name="name" defaultValue={s?.name} placeholder="Store name" required aria-label="Store name" />
@@ -91,9 +96,12 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       <button type="submit" className={s ? "secondary" : ""}>{s ? "Save" : "Add store"}</button>
       {s && <span className="muted">{s.staff} staff</span>}
     </form>
+    {s && isAdmin && <DeleteRow kind="store" id={s.id} name={s.name} />}
+    </div>
   );
   const shiftRow = (s?: (typeof shifts)[number]) => (
-    <form action={saveShift} className="inline row-form" key={s?.id ?? "new"}>
+    <div className="row-with-delete" key={s?.id ?? "new"}>
+    <form action={saveShift} className="inline row-form">
       {s && <input type="hidden" name="id" value={s.id} />}
       <input name="name" defaultValue={s?.name} placeholder="Shift name" required aria-label="Shift name" />
       <label className="mini">Start<input name="start_time" type="time" defaultValue={s?.start_time ?? "08:00"} required /></label>
@@ -103,12 +111,14 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       <button type="submit" className={s ? "secondary" : ""}>{s ? "Save" : "Add shift"}</button>
       {s && <span className="muted">{s.staff} staff</span>}
     </form>
+    {s && isAdmin && <DeleteRow kind="shift" id={s.id} name={s.name} />}
+    </div>
   );
 
   return (
     <>
-      {sp.msg && <p className="notice">{sp.msg}</p>}
-      {sp.error && <p className="notice error">{sp.error}</p>}
+      {sp.msg && <FlashNotice text={sp.msg} kind="success" />}
+      {sp.error && <FlashNotice text={sp.error} kind="error" />}
       <section className="card stack">
         <h2>Stores</h2>
         <p className="muted">Grace = minutes late before it counts as late. Min OT = shortest overtime that counts.</p>

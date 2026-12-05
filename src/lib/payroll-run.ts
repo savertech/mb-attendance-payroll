@@ -177,7 +177,7 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
       }
       if (off && result.status !== "absent") {
         scheduleNotes.push(result.status === "present"
-          ? `${fmtDay(date)}: scheduled day off but has time in ${fmtT(result.timeIn!)} and out ${fmtT(result.timeOut!)}. Paid at the regular day rate (no rest-day premium). If they really swapped days, change the schedule and recompute.`
+          ? `${fmtDay(date)}: scheduled day off but has time in ${fmtT(result.timeIn!)} and out ${fmtT(result.timeOut!)}. Paid at the regular day rate. If they really swapped days, change the schedule and recompute.`
           : `${fmtDay(date)}: scheduled day off but has only one punch (${fmtT(result.timeIn!)}). Not paid until the missing time is added.`);
       }
       // A worked day off: late/undertime don't apply; paid at the normal day rate (see below).

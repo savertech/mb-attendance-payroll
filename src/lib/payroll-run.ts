@@ -105,7 +105,7 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
     loadAutoMatchShift(),
     loadHolidayDecisions(period.period_start, period.period_end),
   ]);
-  const holidayDecision = new Map(holidayDecisions.map((d) => [`${d.employee_id}|${d.work_date}`, d.status]));
+  const holidayDecision = new Map(holidayDecisions.map((d) => [`${d.employee_id}|${d.work_date}`, d]));
   const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" });
   const fmtT = (t: Date) => t.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
   const label = (sh: Shift) => `${sh.name ? `${sh.name} ` : ""}${sh.start}–${sh.end}`;
@@ -137,6 +137,7 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
     // Schedule check for the payroll page: days worked on another shift than scheduled, and days off with time records.
     const scheduleNotes: string[] = [];
     const holidayNotes: string[] = [];
+    let holidayPay = 0;
     for (const date of dates) {
       const ov = myOverrides.find((o) => o.work_date === date);
       const shiftSrc = ov ?? e;
@@ -169,12 +170,14 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
       const approved = myOt.filter((o) => o.work_date === date).reduce((a, o) => a + o.minutes, 0);
       const result = computeDay(date, shift, myPunches, { graceMinutes: e.grace_minutes, minOvertimeMinutes: e.min_overtime_minutes }, approved);
       const hol = holidays.find((h) => h.holiday_date === date && (!h.store_id || h.store_id === e.store_id));
-      // Holiday rates need approval (Payroll → Holiday pay), like overtime. Until approved the day is paid as a regular day.
+      // No automatic holiday rate: every day is paid as a regular day, plus the holiday pay amount payroll staff
+      // entered and approved for that employee-day (Payroll → Holiday pay).
+      const dayType: DayType = "regular";
       const decision = hol ? holidayDecision.get(`${e.id}|${date}`) : undefined;
-      const dayType: DayType = hol && decision === "approved" ? hol.kind : "regular";
       const holidayPayable = hol && (result.status === "present" || (result.status === "absent" && !off && hol.kind !== "special"));
-      if (hol && holidayPayable && decision !== "approved") {
-        holidayNotes.push(`${fmtDay(date)} (${hol.name}): ${result.status === "present" ? "worked" : "not worked"}, holiday pay ${decision === "rejected" ? "rejected" : "waiting for approval"}. Paid as a regular day.`);
+      if (hol && holidayPayable) {
+        if (decision?.status === "approved") holidayPay += decision.amount;
+        else holidayNotes.push(`${fmtDay(date)} (${hol.name}): ${result.status === "present" ? "worked" : "not worked"}, holiday pay ${decision?.status === "rejected" ? "rejected" : "not entered yet"}. Paid as a regular day.`);
       }
       if (off && result.status === "absent" && dayType === "regular") {
         dayRows.push(dayRow(e.id, e.store_id, result, "day_off"));
@@ -195,7 +198,7 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
     const pay = computePayroll(
       { rateType: e.rate_type, rate: Number(e.rate), hoursPerDay: Number(e.hours_per_day), minimumWageEarner: e.minimum_wage_earner },
       days,
-      { contributionSchedule: "split", cutoff: period.cutoff },
+      { contributionSchedule: "split", cutoff: period.cutoff, holidayPayAmount: holidayPay },
       (advancesBy.get(e.id) ?? []).map((a) => ({ id: a.id, balance: Number(a.balance), installment: Number(a.installment) })),
       (deductionsBy.get(e.id) ?? []).map((d) => ({ label: d.name, amount: Number(d.amount), ...(d.remarks ? { remarks: d.remarks } : {}) })),
     );

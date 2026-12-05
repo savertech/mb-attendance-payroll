@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 const boxes = (formId: string) =>
   Array.from(document.querySelectorAll<HTMLInputElement>(`#${formId} input[name="sel"]`));
@@ -34,7 +34,7 @@ export function SelectAll({ formId }: { formId: string }) {
 }
 
 /** "Approve selected" / "Reject selected" bar, disabled until something is ticked. */
-export function BulkBar({ formId }: { formId: string }) {
+export function BulkBar({ formId, children }: { formId: string; children?: ReactNode }) {
   const [count, setCount] = useState(0);
   useEffect(() => {
     const form = document.getElementById(formId);
@@ -46,6 +46,7 @@ export function BulkBar({ formId }: { formId: string }) {
   return (
     <div className="bulk-bar">
       <span className="muted">{count === 0 ? "Tick rows to approve or reject several at once." : `${count} selected`}</span>
+      {children}
       <button type="submit" form={formId} name="bulk" value="approve" disabled={count === 0}>Approve selected</button>
       <button type="submit" form={formId} name="bulk" value="reject" className="secondary" disabled={count === 0}>Reject selected</button>
     </div>

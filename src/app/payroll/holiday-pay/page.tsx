@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { currentAccount } from "@/lib/accounts";
 import { ensureHolidayPayTable } from "@/lib/holiday-pay";
-import { fmtTime } from "../../format";
+import { fmtTime, peso } from "../../format";
 import { BulkBar, SelectAll } from "../overtime/bulk";
 
 export const dynamic = "force-dynamic";
@@ -30,38 +30,55 @@ async function decide(fd: FormData) {
   if (decision !== "approve" && decision !== "reject" && decision !== "undo") redirect(PAGE);
   const items = [...new Set(keys)].map((k) => { const [employeeId, date] = k.split("|"); return { employeeId, date }; })
     .filter((x) => UUID.test(x.employeeId ?? "") && /^\d{4}-\d{2}-\d{2}$/.test(x.date ?? ""));
-  if (items.length === 0) redirect(`${PAGE}?msg=${encodeURIComponent("Nothing selected.")}`);
+  const back = String(fd.get("back") ?? PAGE);
+  const go = (m: string): never => redirect(`${back}${back.includes("?") ? "&" : "?"}msg=${encodeURIComponent(m)}`);
+  if (items.length === 0) go("Nothing selected.");
+  // Amount: the one typed for all selected rows, or each row's own box. Holiday pay is never filled in automatically.
+  const bulkAmount = String(fd.get("bulk_amount") ?? "").trim();
+  const amountOf = (k: string) => {
+    const raw = one ? String(fd.get(`a:${k}`) ?? "") : bulkAmount || String(fd.get(`a:${k}`) ?? "");
+    const n = Math.round(Number(raw) * 100) / 100;
+    return raw.trim() !== "" && Number.isFinite(n) && n > 0 ? n : null;
+  };
+  if (decision === "approve") {
+    const missing = items.filter((x) => amountOf(`${x.employeeId}|${x.date}`) === null);
+    if (missing.length) go(`Enter the holiday pay amount first (${missing.length} ${missing.length === 1 ? "row has" : "rows have"} no amount).`);
+  }
   await ensureHolidayPayTable();
   await sql.begin(async (tx) => {
     for (const x of items) {
       if (decision === "undo") {
         await tx`delete from holiday_pay_approvals where employee_id = ${x.employeeId}::uuid and work_date = ${x.date}::date`;
       } else {
+        const amount = decision === "approve" ? amountOf(`${x.employeeId}|${x.date}`)! : 0;
         await tx`
-          insert into holiday_pay_approvals (employee_id, work_date, status, decided_at, decided_by)
-          values (${x.employeeId}::uuid, ${x.date}::date, ${decision === "approve" ? "approved" : "rejected"}, now(), ${me.id})
-          on conflict (employee_id, work_date) do update set status = excluded.status, decided_at = now(), decided_by = excluded.decided_by`;
+          insert into holiday_pay_approvals (employee_id, work_date, status, amount, decided_at, decided_by)
+          values (${x.employeeId}::uuid, ${x.date}::date, ${decision === "approve" ? "approved" : "rejected"}, ${amount}, now(), ${me.id})
+          on conflict (employee_id, work_date) do update set status = excluded.status, amount = excluded.amount, decided_at = now(), decided_by = excluded.decided_by`;
       }
     }
   });
   revalidatePath(PAGE);
   const verb = decision === "approve" ? "Approved" : decision === "reject" ? "Rejected" : "Reset";
-  redirect(`${PAGE}?msg=${encodeURIComponent(`${verb} holiday pay for ${items.length} ${items.length === 1 ? "day" : "days"}. Recompute payroll to apply.`)}`);
+  go(`${verb} holiday pay for ${items.length} ${items.length === 1 ? "day" : "days"}. Recompute payroll to apply.`);
 }
 
 type Row = {
   employee_id: string; work_date: string; name: string; employee_no: string; store: string; holiday: string; kind: string;
-  att: string; time_in: Date | null; time_out: Date | null; status: string | null;
+  att: string; time_in: Date | null; time_out: Date | null; status: string | null; amount: string | null;
 };
 
-export default async function HolidayPay({ searchParams }: { searchParams: Promise<{ msg?: string; show?: string }> }) {
-  const { msg, show } = await searchParams;
+export default async function HolidayPay({ searchParams }: { searchParams: Promise<{ msg?: string; show?: string; day?: string }> }) {
+  const { msg, show, day: dayParam } = await searchParams;
   const all = show === "all";
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(dayParam ?? "") ? dayParam! : "";
+  const qs = new URLSearchParams({ ...(all ? { show: "all" } : {}), ...(day ? { day } : {}) }).toString();
+  const here = qs ? `${PAGE}?${qs}` : PAGE;
   await ensureHolidayPayTable();
   // Rows appear after a payroll compute fills attendance_days: holidays worked, and regular/double holidays not worked on a work day.
   const rows = await sql<Row[]>`
     select a.employee_id, a.work_date::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store,
-           h.name as holiday, h.kind, a.status as att, a.time_in, a.time_out, d.status
+           h.name as holiday, h.kind, a.status as att, a.time_in, a.time_out, d.status, d.amount::text
     from attendance_days a
     join employees e on e.id = a.employee_id join stores s on s.id = a.store_id
     join lateral (select name, kind from holidays h where h.holiday_date = a.work_date and (h.store_id is null or h.store_id = a.store_id)
@@ -72,26 +89,51 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
       and not exists (select 1 from payroll_periods p where p.status <> 'draft' and a.work_date between p.period_start and p.period_end)
       and (a.status = 'present' or (a.status = 'absent' and h.kind <> 'special'))
       ${all ? sql`` : sql`and d.status is null`}
+      ${day ? sql`and a.work_date = ${day}::date` : sql``}
     order by a.work_date desc, s.name, e.last_name`;
+
+  const days = await sql<{ d: string; name: string; kind: string }[]>`
+    select distinct on (h.holiday_date) h.holiday_date::text as d, h.name, h.kind from holidays h
+    where h.holiday_date between current_date - 60 and current_date + 45 order by h.holiday_date, h.kind`;
 
   return (
     <>
       <p className="muted">
-        Holiday rates are paid only when approved here, like overtime. Until then the day is paid as a regular day.
-        The list fills in after a payroll is computed. Recompute payroll after deciding.
+        No holiday rate is applied automatically. Enter the holiday pay amount for each employee (or tick several and enter one
+        amount for all of them), then approve. Until then the day is paid as a regular day. The list fills in after a payroll
+        is computed. Recompute payroll after deciding.
       </p>
       {msg && <p className="notice">{msg}</p>}
-      <div className="toolbar no-print">
-        <a className="button-secondary" href={all ? PAGE : `${PAGE}?show=all`}>{all ? "Show waiting only" : "Show approved and rejected too"}</a>
-      </div>
-      {rows.length > 0 && <BulkBar formId={FORM_ID} />}
+      <form className="toolbar no-print" method="get">
+        <label>Holiday
+          <select name="day" defaultValue={day}>
+            <option value="">All holidays</option>
+            {days.map((h) => <option key={h.d} value={h.d}>{fmtDate(h.d)} · {h.name} ({KIND[h.kind] ?? h.kind})</option>)}
+          </select>
+        </label>
+        <label>Show
+          <select name="show" defaultValue={all ? "all" : ""}>
+            <option value="">Waiting only</option>
+            <option value="all">Approved and rejected too</option>
+          </select>
+        </label>
+        <button type="submit" className="secondary">Show</button>
+      </form>
+      {rows.length > 0 && (
+        <BulkBar formId={FORM_ID}>
+          <label className="mini">Amount for selected (₱)
+            <input form={FORM_ID} type="number" name="bulk_amount" min="0.01" step="0.01" className="small" placeholder="optional" />
+          </label>
+        </BulkBar>
+      )}
       <form id={FORM_ID} action={decide} noValidate>
+        <input type="hidden" name="back" value={here} />
         <div className="table-wrap">
           <table className="ot-table">
             <thead>
               <tr>
                 <th className="check">{rows.length > 0 && <SelectAll formId={FORM_ID} />}</th>
-                <th>Date</th><th>Holiday</th><th>Employee</th><th>Store</th><th>Worked</th><th>Decision</th>
+                <th>Date</th><th>Holiday</th><th>Employee</th><th>Store</th><th>Worked</th><th>Holiday pay (₱)</th>
               </tr>
             </thead>
             <tbody>
@@ -108,9 +150,11 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
                     <td>{r.att === "present" ? `${fmtTime(r.time_in)} – ${fmtTime(r.time_out)}` : <span className="muted">Not worked (holiday pay)</span>}</td>
                     <td>
                       <span className="inline">
+                        <input type="number" name={`a:${k}`} min="0.01" step="0.01" className="small" aria-label="Holiday pay amount"
+                          defaultValue={r.status === "approved" && r.amount ? Number(r.amount) : undefined} placeholder="Amount" />
                         <button name="one" value={`approve:${k}`} type="submit">Approve</button>
                         <button name="one" value={`reject:${k}`} type="submit" className="secondary">Reject</button>
-                        {r.status && <><span className={`chip p-${r.status}`}>{r.status}</span><button name="one" value={`undo:${k}`} type="submit" className="link-button">Undo</button></>}
+                        {r.status && <><span className={`chip p-${r.status}`}>{r.status}{r.status === "approved" && r.amount ? ` ${peso(Number(r.amount))}` : ""}</span><button name="one" value={`undo:${k}`} type="submit" className="link-button">Undo</button></>}
                       </span>
                     </td>
                   </tr>

@@ -11,21 +11,21 @@ create table if not exists holiday_pay_approvals (
   primary key (employee_id, work_date)
 )`; // same as supabase/migrations/0012_holiday_pay_approvals.sql
 
-let ready: Promise<void> | null = null;
+// Holiday pay is an amount entered per employee-day (no automatic rate). Same as migration 0013.
+const ADD_AMOUNT = `alter table holiday_pay_approvals add column if not exists amount numeric(12,2) not null default 0`;
+
+const g = globalThis as unknown as { __holidayPayReady?: Promise<void> | null };
 export function ensureHolidayPayTable() {
-  ready ??= sql.unsafe(CREATE).then(() => undefined, (e) => { ready = null; throw e; });
-  return ready;
+  g.__holidayPayReady ??= sql.unsafe(CREATE).then(() => sql.unsafe(ADD_AMOUNT)).then(() => undefined, (e) => { g.__holidayPayReady = null; throw e; });
+  return g.__holidayPayReady;
 }
 
-export type HolidayDecision = { employee_id: string; work_date: string; status: "approved" | "rejected" };
+export type HolidayDecision = { employee_id: string; work_date: string; status: "approved" | "rejected"; amount: number };
 
-/** Decisions in a date range ([] if the table doesn't exist yet). */
+/** Decisions in a date range. */
 export async function loadHolidayDecisions(from: string, to: string): Promise<HolidayDecision[]> {
-  try {
-    return await sql<HolidayDecision[]>`
-      select employee_id, work_date::text, status from holiday_pay_approvals where work_date between ${from}::date and ${to}::date`;
-  } catch (e) {
-    if ((e as { code?: string }).code === "42P01") return [];
-    throw e;
-  }
+  await ensureHolidayPayTable();
+  const rows = await sql<{ employee_id: string; work_date: string; status: "approved" | "rejected"; amount: string }[]>`
+    select employee_id, work_date::text, status, amount::text from holiday_pay_approvals where work_date between ${from}::date and ${to}::date`;
+  return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
 }

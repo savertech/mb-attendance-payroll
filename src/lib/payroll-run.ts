@@ -3,6 +3,7 @@ import type { TransactionSql } from "postgres";
 import { sql } from "./db";
 import { computeDay, manilaDate, matchShift, type Shift } from "./attendance";
 import { loadActiveShifts, loadAutoMatchShift } from "./attendance-settings";
+import { loadHolidayDecisions } from "./holiday-pay";
 import { computePayroll, type DayType, type PayDay } from "./payroll";
 import { datesBetween, dayOfWeek } from "./periods";
 
@@ -45,12 +46,7 @@ export async function staleDeductions(periodId: string): Promise<string[]> {
       select i.employee_id, e.first_name || ' ' || e.last_name as name, i.details
       from payroll_items i join employees e on e.id = i.employee_id where i.period_id = ${periodId}`,
     otherDeductionsFor(period, { stoppedAfterwards: period.status !== "draft" }),
-    loadActiveShifts(),
-    loadAutoMatchShift(),
   ]);
-  const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" });
-  const fmtT = (t: Date) => t.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
-  const label = (sh: Shift) => `${sh.name ? `${sh.name} ` : ""}${sh.start}–${sh.end}`;
   if (items.length === 0) return [];
   // Compare type, amount and remarks, so edits that keep the total the same are caught too.
   const sig = (xs: { label: string; amount: number; remarks?: string | null }[]) =>
@@ -87,7 +83,7 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
   const ids = emps.map((e) => e.id);
   if (ids.length === 0) return { employees: 0, warnings: 0 };
 
-  const [punches, overrides, ot, holidays, advances, deductions, activeShifts, autoOn] = await Promise.all([
+  const [punches, overrides, ot, holidays, advances, deductions, activeShifts, autoOn, holidayDecisions] = await Promise.all([
     sql<{ employee_id: string; punched_at: Date }[]>`
       select employee_id, punched_at from punches
       where employee_id = any(${ids}::uuid[]) and punched_at between ${new Date(from)} and ${new Date(to)}`,
@@ -98,8 +94,8 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
     sql<{ employee_id: string; work_date: string; minutes: number }[]>`
       select employee_id, work_date::text, minutes from overtime_requests
       where status = 'approved' and work_date between ${period.period_start} and ${period.period_end}`,
-    sql<{ holiday_date: string; kind: DayType; store_id: string | null }[]>`
-      select holiday_date::text, kind, store_id from holidays
+    sql<{ holiday_date: string; name: string; kind: DayType; store_id: string | null }[]>`
+      select holiday_date::text, name, kind, store_id from holidays
       where holiday_date between ${period.period_start} and ${period.period_end}`,
     sql<{ id: string; employee_id: string; balance: string; installment: string }[]>`
       select id, employee_id, balance::text, installment::text from cash_advances
@@ -107,7 +103,9 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
     otherDeductionsFor(period, { stoppedAfterwards: period.status !== "draft" }),
     loadActiveShifts(),
     loadAutoMatchShift(),
+    loadHolidayDecisions(period.period_start, period.period_end),
   ]);
+  const holidayDecision = new Map(holidayDecisions.map((d) => [`${d.employee_id}|${d.work_date}`, d.status]));
   const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" });
   const fmtT = (t: Date) => t.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
   const label = (sh: Shift) => `${sh.name ? `${sh.name} ` : ""}${sh.start}–${sh.end}`;
@@ -138,6 +136,7 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
     const myOt = otBy.get(e.id) ?? [];
     // Schedule check for the payroll page: days worked on another shift than scheduled, and days off with time records.
     const scheduleNotes: string[] = [];
+    const holidayNotes: string[] = [];
     for (const date of dates) {
       const ov = myOverrides.find((o) => o.work_date === date);
       const shiftSrc = ov ?? e;
@@ -170,7 +169,13 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
       const approved = myOt.filter((o) => o.work_date === date).reduce((a, o) => a + o.minutes, 0);
       const result = computeDay(date, shift, myPunches, { graceMinutes: e.grace_minutes, minOvertimeMinutes: e.min_overtime_minutes }, approved);
       const hol = holidays.find((h) => h.holiday_date === date && (!h.store_id || h.store_id === e.store_id));
-      const dayType: DayType = hol?.kind ?? "regular";
+      // Holiday rates need approval (Payroll → Holiday pay), like overtime. Until approved the day is paid as a regular day.
+      const decision = hol ? holidayDecision.get(`${e.id}|${date}`) : undefined;
+      const dayType: DayType = hol && decision === "approved" ? hol.kind : "regular";
+      const holidayPayable = hol && (result.status === "present" || (result.status === "absent" && !off && hol.kind !== "special"));
+      if (hol && holidayPayable && decision !== "approved") {
+        holidayNotes.push(`${fmtDay(date)} (${hol.name}): ${result.status === "present" ? "worked" : "not worked"}, holiday pay ${decision === "rejected" ? "rejected" : "waiting for approval"}. Paid as a regular day.`);
+      }
       if (off && result.status === "absent" && dayType === "regular") {
         dayRows.push(dayRow(e.id, e.store_id, result, "day_off"));
         continue;
@@ -205,7 +210,7 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
       cash_advance_total: pay.cashAdvanceDeductions.reduce((a, c) => a + c.amount, 0),
       other_deductions_total: pay.otherDeductions.reduce((a, c) => a + c.amount, 0),
       total_deductions: pay.totalDeductions, net_pay: pay.netPay,
-      details: sql.json({ cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings, scheduleNotes } as never),
+      details: sql.json({ cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings, scheduleNotes, holidayNotes } as never),
     });
   }
 

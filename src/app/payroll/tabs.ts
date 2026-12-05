@@ -2,6 +2,7 @@
 export const PAYROLL_TABS = [
   { href: "/payroll", label: "Payroll Cut-off" },
   { href: "/payroll/overtime", label: "Overtime" },
+  { href: "/payroll/holiday-pay", label: "Holiday pay" },
   { href: "/payroll/deductions", label: "Deductions" },
   { href: "/payroll/cash-advances", label: "Cash advances" },
   { href: "/payroll/cashbond", label: "CashBond" },

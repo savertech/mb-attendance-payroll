@@ -39,7 +39,7 @@ interface Item {
   employee_id: string; name: string; employee_no: string; store: string; days_present: string; late_minutes: number;
   overtime_hours: string; gross_pay: string; sss_ee: string; philhealth_ee: string; pagibig_ee: string;
   withholding_tax: string; cash_advance_total: string; other_deductions_total: string; net_pay: string;
-  details: { warnings?: string[]; scheduleNotes?: string[] };
+  details: { warnings?: string[]; scheduleNotes?: string[]; holidayNotes?: string[] };
 }
 
 export default async function PeriodPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ store?: string }> }) {
@@ -58,6 +58,7 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
     order by s.name, e.last_name, e.first_name`;
   const sum = (k: keyof Item) => items.reduce((a, i) => a + Number(i[k]), 0);
   const warnings = items.flatMap((i) => (i.details.warnings ?? []).map((w) => `${i.name}: ${w}`));
+  const holidayNotes = items.flatMap((i) => (i.details.holidayNotes ?? []).map((w) => ({ name: i.name, note: w })));
   const scheduleNotes = items.flatMap((i) => (i.details.scheduleNotes ?? []).map((w) => ({ name: i.name, note: w })));
   const draft = period.status === "draft";
   const stale = await staleDeductions(id);
@@ -107,6 +108,12 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
         </p>
       )}
 
+      {holidayNotes.length > 0 && (
+        <details className="warnbox schedule-check" open>
+          <summary>Holiday pay: {holidayNotes.length} day(s) not approved. <Link className="link" href="/payroll/holiday-pay">Review holiday pay</Link></summary>
+          <ul>{holidayNotes.map((w, i) => <li key={i}><b>{w.name}</b> · {w.note}</li>)}</ul>
+        </details>
+      )}
       {scheduleNotes.length > 0 && (
         <details className="warnbox schedule-check" open>
           <summary>Schedule check: {scheduleNotes.length} day(s) where the time records don&apos;t match the schedule</summary>

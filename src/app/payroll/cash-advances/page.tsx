@@ -16,19 +16,29 @@ export const dynamic = "force-dynamic";
 async function add(formData: FormData) {
   "use server";
   const ids = [...new Set(formData.getAll("employee_id").map(String).filter((x) => UUID.test(x)))];
-  const amount = Math.round(Number(formData.get("amount")) * 100) / 100;
-  const installment = Math.round(Number(formData.get("installment")) * 100) / 100;
+  // Several mode: each employee may have their own amount ("amt:<id>") and installment ("inst:<id>"); empty boxes use the main fields.
+  const num = (k: string) => { const raw = String(formData.get(k) ?? "").trim(); if (raw === "") return null; const n = Math.round(Number(raw) * 100) / 100; return n > 0 ? n : NaN; };
+  const mainAmount = num("amount"), mainInst = num("installment");
   if (ids.length === 0) back("Pick at least one employee.", true);
-  if (!(amount > 0) || !(installment > 0)) back("Enter an amount and a per-cutoff installment greater than zero.", true);
   const emps = await sql<{ id: string; name: string }[]>`
-    select id, first_name || ' ' || last_name as name from employees where id = any(${ids}::uuid[]) and active`;
+    select id, first_name || ' ' || last_name as name from employees where id = any(${ids}::uuid[]) and active order by last_name`;
   if (emps.length === 0) back("Those employees were not found.", true);
+  const each = emps.map((e) => ({ ...e, amount: num(`amt:${e.id}`) ?? mainAmount, installment: num(`inst:${e.id}`) ?? mainInst }));
+  const bad = each.filter((x) => !(Number(x.amount) > 0) || !(Number(x.installment) > 0));
+  if (bad.length) {
+    back(emps.length === 1 || bad.length === emps.length
+      ? "Not added: enter an amount and a per-cutoff installment greater than zero."
+      : `Not added: no amount or per-cutoff installment for ${bad.length <= 3 ? bad.map((x) => x.name).join(", ") : `${bad.length} employees`}. Type theirs or fill in the main boxes.`, true);
+  }
   const note = String(formData.get("note") ?? "").trim().slice(0, 300) || null;
   const granted_on = manilaDate(new Date());
-  const rows = emps.map((e) => ({ employee_id: e.id, granted_on, amount, installment: Math.min(installment, amount), balance: amount, note }));
+  const rows = each.map((x) => ({ employee_id: x.id, granted_on, amount: x.amount!, installment: Math.min(x.installment!, x.amount!), balance: x.amount!, note }));
   await sql`insert into cash_advances ${sql(rows, "employee_id", "granted_on", "amount", "installment", "balance", "note")}`;
   revalidatePath(PAGE);
-  back(`Added a ${peso(amount)} cash advance for ${emps.length === 1 ? emps[0].name : `${emps.length} employees`}.`);
+  const total = rows.reduce((t, r) => t + r.amount, 0);
+  back(emps.length === 1
+    ? `Added a ${peso(rows[0].amount)} cash advance for ${emps[0].name}.`
+    : `Added cash advances for ${emps.length} employees (${peso(total)} in total).`);
 }
 
 async function cancel(formData: FormData) {
@@ -57,10 +67,10 @@ export default async function CashAdvances({ searchParams }: { searchParams: Pro
         <h2>Add a cash advance</h2>
         <form action={add} className="deduction-form">
           <div className="emp-field">
-            <EmployeePicker emps={emps.map((e) => ({ id: e.id, label: e.label, storeId: e.store_id, store: e.store, position: e.position, rateType: e.rate_type, status: e.employment_status }))} />
+            <EmployeePicker fields={[{ key: "amt", label: "Amount" }, { key: "inst", label: "Per cutoff" }]} emps={emps.map((e) => ({ id: e.id, label: e.label, storeId: e.store_id, store: e.store, position: e.position, rateType: e.rate_type, status: e.employment_status }))} />
           </div>
-          <label>Amount each (₱)<input type="number" name="amount" min="1" step="0.01" required /></label>
-          <label>Per cutoff (₱)<input type="number" name="installment" min="1" step="0.01" required /></label>
+          <label>Amount (₱)<input type="number" name="amount" min="1" step="0.01" /></label>
+          <label>Per cutoff (₱)<input type="number" name="installment" min="1" step="0.01" /></label>
           <label className="wide">Note<input name="note" maxLength={300} /></label>
           <div><button type="submit">Add cash advance</button></div>
         </form>

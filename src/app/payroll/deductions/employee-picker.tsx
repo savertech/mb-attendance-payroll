@@ -74,14 +74,18 @@ function OnePicker({ emps }: { emps: PickEmp[] }) {
 }
 
 /** Checklist of employees with store / position / pay type filters and Select all. Submits each as `employee_id`. */
-function ManyPicker({ emps }: { emps: PickEmp[] }) {
+/** Per-employee boxes shown under the selection (Several mode); each posts as "<key>:<employee id>". */
+export type PerEmpField = { key: string; label: string };
+const DEFAULT_FIELDS: PerEmpField[] = [{ key: "amt", label: "Amount" }];
+
+function ManyPicker({ emps, fields }: { emps: PickEmp[]; fields: PerEmpField[] }) {
   const [store, setStore] = useState("");
   const [position, setPosition] = useState("");
   const [rateType, setRateType] = useState("");
   const [status, setStatus] = useState("");
   const [text, setText] = useState("");
   const [sel, setSel] = useState<Set<string>>(new Set());
-  const [amounts, setAmounts] = useState<Record<string, string>>({}); // per-employee amounts, kept if unticked and ticked again
+  const [amounts, setAmounts] = useState<Record<string, string>>({}); // per-employee values by "<key>:<id>", kept if unticked and ticked again
   const guard = useRef<HTMLInputElement>(null);
 
   const stores = useMemo(() => [...new Map(emps.map((e) => [e.storeId, e.store])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [emps]);
@@ -156,16 +160,21 @@ function ManyPicker({ emps }: { emps: PickEmp[] }) {
       {sel.size > 0 && (
         <div className="emp-amounts">
           <div className="emp-amounts-head">
-            <b>Amount for each selected employee</b>
-            <span className="muted">Leave a box empty to use the Amount below.</span>
+            <b>{fields.map((f) => f.label).join(" and ")} for each selected employee</b>
+            <span className="muted">Leave a box empty to use the {fields.map((f) => f.label).join(" / ")} below.</span>
           </div>
           <ul>
             {emps.filter((e) => sel.has(e.id)).map((e) => (
               <li key={e.id}>
                 <span className="emp-amounts-name">{e.label}</span>
-                <input type="number" name={`amt:${e.id}`} min="0.01" step="0.01" className="small" placeholder="Amount"
-                  value={amounts[e.id] ?? ""} onChange={(ev) => setAmounts({ ...amounts, [e.id]: ev.target.value })}
-                  aria-label={`Amount for ${e.label}`} />
+                {fields.map((f) => {
+                  const k = `${f.key}:${e.id}`;
+                  return (
+                    <input key={f.key} type="number" name={k} min="0.01" step="0.01" className="small" placeholder={f.label}
+                      value={amounts[k] ?? ""} onChange={(ev) => setAmounts({ ...amounts, [k]: ev.target.value })}
+                      aria-label={`${f.label} for ${e.label}`} />
+                  );
+                })}
                 <button type="button" className="link-button" aria-label={`Remove ${e.label}`} onClick={() => {
                   const next = new Set(sel); next.delete(e.id); update(next);
                 }}>Remove</button>
@@ -179,7 +188,7 @@ function ManyPicker({ emps }: { emps: PickEmp[] }) {
 }
 
 /** "Apply to" one employee (search box) or several (checklist with filters). */
-export function EmployeePicker({ emps }: { emps: PickEmp[] }) {
+export function EmployeePicker({ emps, fields = DEFAULT_FIELDS }: { emps: PickEmp[]; fields?: PerEmpField[] }) {
   const [many, setMany] = useState(false);
   return (
     <div className={`emp-choose${many ? " many" : ""}`}>
@@ -190,7 +199,7 @@ export function EmployeePicker({ emps }: { emps: PickEmp[] }) {
           <label><input type="radio" checked={many} onChange={() => setMany(true)} /> Several</label>
         </span>
       </div>
-      {many ? <ManyPicker emps={emps} /> : <OnePicker emps={emps} />}
+      {many ? <ManyPicker emps={emps} fields={fields} /> : <OnePicker emps={emps} />}
     </div>
   );
 }

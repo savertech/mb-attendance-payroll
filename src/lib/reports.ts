@@ -1,6 +1,7 @@
 // Report data computed on the fly from punches and the schedule (no payroll run needed).
 import { sql } from "./db";
-import { computeDay, type Shift } from "./attendance";
+import { computeDay, matchShift, type Shift } from "./attendance";
+import { autoMatchCandidates } from "./attendance-settings";
 import { datesBetween, dayOfWeek } from "./periods";
 
 const hhmm = (t: string) => t.slice(0, 5);
@@ -49,7 +50,7 @@ export async function undertimeOvertime(from: string, to: string, storeId?: stri
   if (ids.length === 0) return [];
   const fromTs = new Date(new Date(`${from}T00:00:00+08:00`).getTime() - 12 * 3600_000);
   const toTs = new Date(new Date(`${to}T23:59:59+08:00`).getTime() + 36 * 3600_000);
-  const [punches, overrides, ot] = await Promise.all([
+  const [punches, overrides, ot, autoShifts] = await Promise.all([
     sql<{ employee_id: string; punched_at: Date }[]>`
       select employee_id, punched_at from punches where employee_id = any(${ids}::uuid[]) and punched_at between ${fromTs} and ${toTs}`,
     sql<{ employee_id: string; work_date: string; shift_name: string | null; start_time: string | null; end_time: string | null; break_minutes: number | null }[]>`
@@ -59,6 +60,7 @@ export async function undertimeOvertime(from: string, to: string, storeId?: stri
     sql<{ employee_id: string; work_date: string; minutes: number; status: "approved" | "pending" | "rejected" }[]>`
       select employee_id, work_date::text, minutes, status from overtime_requests
       where employee_id = any(${ids}::uuid[]) and work_date between ${from} and ${to}`,
+    autoMatchCandidates(),
   ]);
 
   return emps.map((e) => {
@@ -72,7 +74,9 @@ export async function undertimeOvertime(from: string, to: string, storeId?: stri
       const off = ov ? ov.start_time === null : e.rest_days.includes(dayOfWeek(date));
       const src = ov && ov.start_time ? ov : e;
       if (!src.start_time || !src.end_time) continue;
-      const shift: Shift = { start: hhmm(src.start_time), end: hhmm(src.end_time), breakMinutes: src.break_minutes ?? 60 };
+      const scheduled: Shift = { start: hhmm(src.start_time), end: hhmm(src.end_time), breakMinutes: src.break_minutes ?? 60, name: (ov?.shift_name ?? e.shift_name) ?? undefined };
+      const m = !off && autoShifts.length ? matchShift(date, scheduled, autoShifts, mine) : { shift: scheduled, switched: false };
+      const shift = m.shift;
       const d = computeDay(date, shift, mine, { graceMinutes: e.grace_minutes, minOvertimeMinutes: e.min_overtime_minutes }, Infinity);
       if (d.status !== "present") continue;
       row.daysWorked++;
@@ -91,7 +95,7 @@ export async function undertimeOvertime(from: string, to: string, storeId?: stri
       if (status === "rejected") row.otRejectedMinutes += otMin;
       if (late || ut || otMin) {
         row.days.push({
-          date, shift: `${(ov?.shift_name ?? e.shift_name) ?? ""} ${shift.start}–${shift.end}`.trim(), timeIn: d.timeIn, timeOut: d.timeOut,
+          date, shift: `${shift.name ?? ""} ${shift.start}–${shift.end}${m.switched ? " (matched)" : ""}`.trim(), timeIn: d.timeIn, timeOut: d.timeOut,
           lateMinutes: late, undertimeMinutes: ut, otMinutes: otMin, otStatus: status, otApprovedMinutes: approved,
         });
       }

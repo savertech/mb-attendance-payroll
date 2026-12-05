@@ -1,5 +1,5 @@
 // Live "who is on duty" status for the dashboard. Pure logic; data comes from src/lib/queries.ts.
-import { manilaDate, punchesForShift, shiftBounds, type Shift } from "./attendance";
+import { manilaDate, matchShift, punchesForShift, shiftBounds, type Shift } from "./attendance";
 
 export type LiveStatus = "on_duty" | "clocked_out" | "late_not_in" | "absent" | "scheduled" | "day_off";
 
@@ -12,6 +12,8 @@ export interface BoardEmployee {
   /** Roster entries by date: a shift, or null for a scheduled day off. Overrides the defaults. */
   schedule?: Record<string, Shift | null>;
   punches: Date[];
+  /** Shifts to match punches against when "Switch to the matching shift" is on (empty = off). */
+  autoShifts?: Shift[];
 }
 
 export interface BoardRow {
@@ -68,6 +70,7 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
     const onDuty = ps.length % 2 === 1;
     return { ...base, shiftName: null, status: onDuty ? "on_duty" : "clocked_out", businessDate: today, shiftLabel: offLabel, timeIn: ps[0], timeOut: onDuty ? null : ps[ps.length - 1] };
   }
+  if (e.autoShifts?.length) shift = matchShift(date, shift, e.autoShifts, e.punches.filter((p) => p <= now)).shift;
   const label = `${shift.start}–${shift.end}`;
   const shiftName = shift.name ?? null;
 

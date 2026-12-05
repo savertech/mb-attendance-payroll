@@ -1,5 +1,6 @@
 import { sql } from "./db";
 import { liveStatus, type BoardEmployee, type BoardRow } from "./board";
+import { autoMatchCandidates } from "./attendance-settings";
 import { manilaDate } from "./attendance";
 
 export interface StoreSummary {
@@ -47,6 +48,7 @@ export async function loadBoard(now = new Date(), storeId?: string) {
     : [];
 
   const grace = new Map(stores.map((s) => [s.id, s.grace_minutes]));
+  const autoShifts = await autoMatchCandidates();
   const rows: BoardRow[] = emps.map((e) => {
     const be: BoardEmployee = {
       id: e.id,
@@ -61,6 +63,7 @@ export async function loadBoard(now = new Date(), storeId?: string) {
         ]),
       ),
       punches: punches.filter((p) => p.employee_id === e.id).map((p) => new Date(p.punched_at)),
+      autoShifts,
     };
     const row = liveStatus(be, now, grace.get(e.store_id) ?? 15);
     // Clocked in at another store's device or kiosk: remember where, so the dashboard can show it.

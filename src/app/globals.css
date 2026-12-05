@@ -336,3 +336,5 @@ button:not(.secondary):not(.link-button):not(.theme-toggle) { font-weight: 600; 
 button:not(.secondary):not(.link-button):not(.theme-toggle):hover { filter: brightness(1.08); }
 button:not(.secondary):not(.link-button):not(.theme-toggle):active { transform: translateY(1px); }
 button.secondary.small-btn { padding: 4px 12px; font-size: 13px; }
+.auto-match input { width: 18px; height: 18px; }
+.auto-match span { font-size: 15px; }

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { currentAccount } from "@/lib/accounts";
+import { loadAutoMatchShift, saveAutoMatchShift } from "@/lib/attendance-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +57,18 @@ async function saveShift(fd: FormData) {
   back("Shift saved. Changes apply to payroll computed from now on.");
 }
 
+async function saveAutoMatch(fd: FormData) {
+  "use server";
+  const me = await currentAccount();
+  if (!me) redirect("/login");
+  const on = fd.get("auto_match_shift") === "on";
+  await saveAutoMatchShift(on, me.id);
+  revalidatePath("/");
+  back(on
+    ? "Switch to the matching shift is ON. Recompute any draft payroll to apply it."
+    : "Switch to the matching shift is OFF. Recompute any draft payroll to apply it.");
+}
+
 export default async function Settings({ searchParams }: { searchParams: Promise<{ msg?: string; error?: string }> }) {
   const sp = await searchParams;
   const stores = await sql<{ id: string; code: string; name: string; area: string | null; grace_minutes: number; min_overtime_minutes: number; active: boolean; staff: number }[]>`
@@ -65,6 +78,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
            (select count(*)::int from employees e where e.shift_id = sh.id and e.active) as staff
     from shifts sh order by sh.active desc, sh.start_time`;
 
+  const autoMatch = await loadAutoMatchShift();
   const storeRow = (s?: (typeof stores)[number]) => (
     <form action={saveStore} className="inline row-form" key={s?.id ?? "new"}>
       {s && <input type="hidden" name="id" value={s.id} />}
@@ -108,6 +122,22 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         {shifts.map((s) => shiftRow(s))}
         <h3>New shift</h3>
         {shiftRow()}
+      </section>
+      <section className="card stack">
+        <h2>Shift changes on the day</h2>
+        <form action={saveAutoMatch} className="stack-sm">
+          <label className="check auto-match">
+            <input type="checkbox" name="auto_match_shift" defaultChecked={autoMatch} />
+            <span><b>Switch to the matching shift automatically</b></span>
+          </label>
+          <p className="muted">
+            When someone clearly works a different shift than scheduled (for example rostered Opening but clocks in and out at Closing
+            times), count that day against the shift their time in and out match, instead of marking them late with overtime. It only
+            switches when their times are at least {90} minutes off their scheduled shift and another shift in use fits clearly better.
+            Day offs are not changed. Applies to the dashboard and reports right away, and to payroll when it is recomputed.
+          </p>
+          <div><button type="submit">Save</button></div>
+        </form>
       </section>
     </>
   );

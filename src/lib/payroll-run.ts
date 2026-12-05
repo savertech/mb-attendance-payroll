@@ -1,7 +1,8 @@
 // Builds attendance and payroll for one period from the database.
 import type { TransactionSql } from "postgres";
 import { sql } from "./db";
-import { computeDay, type Shift } from "./attendance";
+import { computeDay, matchShift, type Shift } from "./attendance";
+import { autoMatchCandidates } from "./attendance-settings";
 import { computePayroll, type DayType, type PayDay } from "./payroll";
 import { datesBetween, dayOfWeek } from "./periods";
 
@@ -44,6 +45,7 @@ export async function staleDeductions(periodId: string): Promise<string[]> {
       select i.employee_id, e.first_name || ' ' || e.last_name as name, i.details
       from payroll_items i join employees e on e.id = i.employee_id where i.period_id = ${periodId}`,
     otherDeductionsFor(period, { stoppedAfterwards: period.status !== "draft" }),
+    autoMatchCandidates(),
   ]);
   if (items.length === 0) return [];
   // Compare type, amount and remarks, so edits that keep the total the same are caught too.
@@ -81,7 +83,7 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
   const ids = emps.map((e) => e.id);
   if (ids.length === 0) return { employees: 0, warnings: 0 };
 
-  const [punches, overrides, ot, holidays, advances, deductions] = await Promise.all([
+  const [punches, overrides, ot, holidays, advances, deductions, autoShifts] = await Promise.all([
     sql<{ employee_id: string; punched_at: Date }[]>`
       select employee_id, punched_at from punches
       where employee_id = any(${ids}::uuid[]) and punched_at between ${new Date(from)} and ${new Date(to)}`,
@@ -99,6 +101,7 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
       select id, employee_id, balance::text, installment::text from cash_advances
       where status = 'active' and balance > 0 order by granted_on`,
     otherDeductionsFor(period, { stoppedAfterwards: period.status !== "draft" }),
+    autoMatchCandidates(),
   ]);
 
   // Compute everything in memory first, then write it with a few bulk statements. Writing row by row meant
@@ -133,11 +136,13 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
         // Day off with no shift: count only if they actually worked (uses the regular shift if any).
         if (!e.start_time || !e.end_time) continue;
       }
-      const shift: Shift = {
+      let shift: Shift = {
         start: hhmm((shiftSrc.start_time ?? e.start_time)!),
         end: hhmm((shiftSrc.end_time ?? e.end_time)!),
         breakMinutes: shiftSrc.break_minutes ?? e.break_minutes ?? 60,
       };
+      // Worked a different shift than scheduled (e.g. Closing instead of Opening): count it against that shift.
+      if (!off && autoShifts.length) shift = matchShift(date, shift, autoShifts, myPunches).shift;
       const approved = myOt.filter((o) => o.work_date === date).reduce((a, o) => a + o.minutes, 0);
       const result = computeDay(date, shift, myPunches, { graceMinutes: e.grace_minutes, minOvertimeMinutes: e.min_overtime_minutes }, approved);
       const hol = holidays.find((h) => h.holiday_date === date && (!h.store_id || h.store_id === e.store_id));

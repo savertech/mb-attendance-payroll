@@ -5,6 +5,7 @@ import { currentAccount } from "@/lib/accounts";
 import { ensureHolidayPayTable } from "@/lib/holiday-pay";
 import { fmtTime, peso } from "../../format";
 import { BulkBar, SelectAll } from "../overtime/bulk";
+import { FlashNotice } from "../../flash-notice";
 
 export const dynamic = "force-dynamic";
 
@@ -48,9 +49,10 @@ async function decide(fd: FormData) {
       const names = await sql<{ id: string; name: string }[]>`
         select id::text, first_name || ' ' || last_name as name from employees where id = any(${missing.map((x) => x.employeeId)}::uuid[])`;
       const byId = new Map(names.map((n) => [n.id, n.name]));
-      const list = missing.slice(0, 10).map((x) => `${byId.get(x.employeeId) ?? "Unknown"} (${fmtDate(x.date)})`).join(", ");
-      const more = missing.length > 10 ? ` and ${missing.length - 10} more` : "";
-      go(`Not applied: no holiday pay amount entered for ${list}${more}. Type an amount in the box (or in "Amount for selected") and approve again.`, true);
+      const short = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" });
+      go(missing.length <= 3
+        ? `Not applied: no amount for ${missing.map((x) => `${byId.get(x.employeeId) ?? "Unknown"} (${short(x.date)})`).join(", ")}.`
+        : `Not applied: ${missing.length} rows have no holiday pay amount.`, true);
     }
   }
   await ensureHolidayPayTable();
@@ -113,7 +115,7 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
         is computed. Recompute payroll after deciding.
       </p>
       {msg && (err
-        ? <p className="notice error flash" role="alert"><strong>⚠ {msg}</strong></p>
+        ? <FlashNotice text={msg} seconds={10} />
         : <p className="notice">{msg}</p>)}
       <form className="toolbar no-print" method="get">
         <label>Holiday

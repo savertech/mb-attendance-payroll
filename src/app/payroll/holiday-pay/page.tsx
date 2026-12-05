@@ -114,9 +114,7 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
         amount for all of them), then approve. Until then the day is paid as a regular day. The list fills in after a payroll
         is computed. Recompute payroll after deciding.
       </p>
-      {msg && (err
-        ? <FlashNotice text={msg} seconds={10} />
-        : <p className="notice">{msg}</p>)}
+      {msg && <FlashNotice text={msg} seconds={10} kind={err ? "error" : "success"} />}
       <form className="toolbar no-print" method="get">
         <label>Holiday
           <select name="day" defaultValue={day}>

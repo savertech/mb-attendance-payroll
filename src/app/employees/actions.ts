@@ -105,3 +105,44 @@ export async function setEmploymentStatus(fd: FormData) {
   revalidatePath("/employees");
   to(`Set ${res.count} employee${res.count === 1 ? "" : "s"} to ${st || "Not set"}.`);
 }
+
+/**
+ * Delete several ticked employees at once (admins only, typed DELETE). Same rules as deleteEmployee: anyone with payroll or
+ * cash advance records is skipped and named in the message.
+ */
+export async function bulkDeleteEmployees(fd: FormData) {
+  const me = await currentAccount();
+  if (!me) redirect("/login");
+  const back = String(fd.get("back") ?? "/employees");
+  const to = (msg: string, err = false): never => {
+    const u = new URL(back.startsWith("/employees") ? back : "/employees", "http://x");
+    u.searchParams.set("msg", msg);
+    if (err) u.searchParams.set("err", "1"); else u.searchParams.delete("err");
+    redirect(u.pathname + u.search);
+  };
+  if (me.role !== "admin") to("Not deleted: only admins can delete employees.", true);
+  const ids = [...new Set(fd.getAll("ids").map(String).filter((x) => /^[0-9a-f-]{36}$/i.test(x)))];
+  if (!ids.length) to("Not deleted: tick the employees to delete first.", true);
+  if (fd.get("backup_ok") !== "on") to("Not deleted: tick the box to confirm you made a backup.", true);
+  if (String(fd.get("confirm_delete") ?? "").trim().toUpperCase() !== "DELETE") to("Not deleted: type DELETE to confirm.", true);
+  const emps = await sql<{ id: string; name: string; payroll: number; advances: number }[]>`
+    select e.id, e.first_name || ' ' || e.last_name as name,
+           (select count(*)::int from payroll_items where employee_id = e.id) as payroll,
+           (select count(*)::int from cash_advances where employee_id = e.id) as advances
+    from employees e where e.id = any(${ids}::uuid[]) order by e.last_name, e.first_name`;
+  const ok = emps.filter((e) => e.payroll === 0 && e.advances === 0).map((e) => e.id);
+  const kept = emps.filter((e) => e.payroll > 0 || e.advances > 0).map((e) => e.name);
+  if (ok.length) {
+    await sql.begin(async (tx) => {
+      await tx`update punches set employee_id = null where employee_id = any(${ok}::uuid[])`;
+      await tx`delete from overtime_requests where employee_id = any(${ok}::uuid[])`;
+      await tx`delete from employee_deductions where employee_id = any(${ok}::uuid[])`;
+      await tx`delete from employees where id = any(${ok}::uuid[])`; // attendance_days and schedule_overrides cascade
+    });
+    revalidatePath("/employees");
+  }
+  const skipped = kept.length
+    ? ` Not deleted: ${kept.length <= 5 ? kept.join(", ") : `${kept.slice(0, 5).join(", ")} and ${kept.length - 5} more`} (they have payroll or cash advance records; set them to Separated / inactive instead).`
+    : "";
+  to(ok.length ? `Deleted ${ok.length} employee${ok.length === 1 ? "" : "s"}.${skipped}` : `Nothing deleted.${skipped}`, !ok.length || kept.length > 0);
+}

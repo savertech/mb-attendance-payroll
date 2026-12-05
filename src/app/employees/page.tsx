@@ -5,13 +5,17 @@ import { currentAccount } from "@/lib/accounts";
 import { loadEmploymentStatuses } from "@/lib/employment-status";
 import { setEmploymentStatus } from "./actions";
 import { SelectAll } from "./select-all";
+import { BulkDelete } from "./bulk-delete";
+import { FlashNotice } from "../flash-notice";
 
 export const dynamic = "force-dynamic";
 
-export default async function Employees({ searchParams }: { searchParams: Promise<{ q?: string; store?: string; status?: string; emp?: string; msg?: string }> }) {
-  const { q = "", store = "", status = "active", emp = "", msg } = await searchParams;
+export default async function Employees({ searchParams }: { searchParams: Promise<{ q?: string; store?: string; status?: string; emp?: string; msg?: string; err?: string }> }) {
+  const { q = "", store = "", status = "active", emp = "", msg, err } = await searchParams;
   const statuses = await loadEmploymentStatuses();
-  const canEdit = (await currentAccount())?.role !== "supervisor";
+  const me = await currentAccount();
+  const canEdit = me?.role !== "supervisor";
+  const isAdmin = me?.role === "admin";
   const back = `/employees?${new URLSearchParams({ q, store, status, emp })}`;
   const stores = await sql<{ id: string; name: string }[]>`select id, name from stores order by name`;
   const like = `%${q.trim()}%`;
@@ -33,7 +37,7 @@ export default async function Employees({ searchParams }: { searchParams: Promis
         <span className="muted">{rows.length} shown</span>
         <Link href="/employees/new" className="button">Add employee</Link>
       </div>
-      {msg && <p className="notice">{msg}</p>}
+      {msg && <FlashNotice text={msg} kind={err ? "error" : "success"} seconds={err ? 15 : 10} />}
       <form className="toolbar">
         <label>Search<input name="q" defaultValue={q} placeholder="Name, employee no., device ID, position" /></label>
         <label>Store
@@ -67,6 +71,7 @@ export default async function Employees({ searchParams }: { searchParams: Promis
           </select>
           <button type="submit" className="secondary">Apply</button>
           <Link className="link small-note" href="/settings/employment-status">Manage statuses</Link>
+          {isAdmin && <BulkDelete formId="bulk-emp" />}
         </div>
       )}
       <div className="table-wrap">

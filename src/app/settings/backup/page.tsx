@@ -5,6 +5,7 @@ import { currentAccount } from "@/lib/accounts";
 import { DEFAULT_FOLDER, backupFolder, deleteSaved, isBackupName, listSaved, makeBackup, readSaved, saveToFolder, setBackupFolder } from "@/lib/backup";
 import { FlashNotice } from "../../flash-notice";
 import { safeRestore } from "./restore";
+import { findPgDump } from "@/lib/pg-dump";
 
 export const dynamic = "force-dynamic";
 
@@ -87,6 +88,7 @@ export default async function BackupSettings({ searchParams }: { searchParams: P
   const me = await currentAccount();
   if (!me || me.role !== "admin") redirect("/");
   const [folder, saved] = await Promise.all([backupFolder(), listSaved().catch(() => null)]);
+  const pgDump = findPgDump();
 
   return (
     <>
@@ -103,6 +105,15 @@ export default async function BackupSettings({ searchParams }: { searchParams: P
         <div className="backup-actions">
           <a className="button" href="/settings/backup/download?new=1">Download a backup to this device</a>
           <form action={saveNow}><button type="submit" className="secondary">Save a backup in the backup folder</button></form>
+        </div>
+        <h3>Standard PostgreSQL backup (.sql)</h3>
+        <p className="muted">
+          For pgAdmin or psql. It holds the app&apos;s tables with their data. To restore, open it in pgAdmin&apos;s Query Tool on the
+          app&apos;s database and run it (or <code>psql -d mb_attendance -f file.sql</code>); it replaces the tables with the ones in the
+          file. Needs PostgreSQL&apos;s <code>pg_dump</code> tool on the computer that runs the app{pgDump ? "" : " (not found here)"}.
+        </p>
+        <div className="backup-actions">
+          <a className="button-secondary" href="/settings/backup/sql">Download PostgreSQL backup (.sql)</a>
         </div>
       </section>
 

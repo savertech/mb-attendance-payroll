@@ -2,7 +2,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { currentAccount } from "@/lib/accounts";
-import { ensureHolidayPayTable } from "@/lib/holiday-pay";
+import { ensureHolidayPayTable, suggestedHolidayPay } from "@/lib/holiday-pay";
 import { fmtTime, peso } from "../../format";
 import { BulkBar, SelectAll } from "../overtime/bulk";
 import { FlashNotice } from "../../flash-notice";
@@ -77,6 +77,7 @@ async function decide(fd: FormData) {
 type Row = {
   employee_id: string; work_date: string; name: string; employee_no: string; store: string; holiday: string; kind: string;
   att: string; time_in: Date | null; time_out: Date | null; status: string | null; amount: string | null;
+  rate_type: string; emp_rate: string; hours_per_day: string; hol_rate: string | null; rate_kind: string;
 };
 
 export default async function HolidayPay({ searchParams }: { searchParams: Promise<{ msg?: string; err?: string; show?: string; day?: string }> }) {
@@ -89,10 +90,11 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
   // Rows appear after a payroll compute fills attendance_days: holidays worked, and regular/double holidays not worked on a work day.
   const rows = await sql<Row[]>`
     select a.employee_id, a.work_date::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store,
-           h.name as holiday, h.kind, a.status as att, a.time_in, a.time_out, d.status, d.amount::text
+           h.name as holiday, h.kind, a.status as att, a.time_in, a.time_out, d.status, d.amount::text,
+           e.rate_type, e.rate::text as emp_rate, e.hours_per_day::text, h.rate::text as hol_rate, h.rate_kind
     from attendance_days a
     join employees e on e.id = a.employee_id join stores s on s.id = a.store_id
-    join lateral (select name, kind from holidays h where h.holiday_date = a.work_date and (h.store_id is null or h.store_id = a.store_id)
+    join lateral (select name, kind, rate, rate_kind from holidays h where h.holiday_date = a.work_date and (h.store_id is null or h.store_id = a.store_id)
                   order by case kind when 'double_holiday' then 0 when 'regular_holiday' then 1 else 2 end limit 1) h on true
     left join holiday_pay_approvals d on d.employee_id = a.employee_id and d.work_date = a.work_date
     where a.work_date >= current_date - 60
@@ -111,7 +113,7 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
     <>
       <p className="muted">
         No holiday rate is applied automatically. Enter the holiday pay amount for each employee (or tick several and enter one
-        amount for all of them), then approve. Until then the day is paid as a regular day. The list fills in after a payroll
+        amount for all of them), then approve. A holiday with a rate in Settings → Holidays fills the box in for you; check it and approve. Until then the day is paid as a regular day. The list fills in after a payroll
         is computed. Recompute payroll after deciding.
       </p>
       {msg && <FlashNotice text={msg} seconds={10} kind={err ? "error" : "success"} />}
@@ -162,7 +164,9 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
                     <td>
                       <span className="inline">
                         <input type="number" name={`a:${k}`} min="0.01" step="0.01" className="small" aria-label="Holiday pay amount"
-                          defaultValue={r.status === "approved" && r.amount ? Number(r.amount) : undefined} placeholder="Amount" />
+                          defaultValue={r.status === "approved" && r.amount ? Number(r.amount)
+                            : suggestedHolidayPay({ rate: r.hol_rate, rate_kind: r.rate_kind }, { rate_type: r.rate_type, rate: r.emp_rate, hours_per_day: r.hours_per_day }) ?? undefined}
+                          placeholder="Amount" />
                         <button name="one" value={`approve:${k}`} type="submit">Approve</button>
                         <button name="one" value={`reject:${k}`} type="submit" className="secondary">Reject</button>
                         {r.status && <><span className={`chip p-${r.status}`}>{r.status}{r.status === "approved" && r.amount ? ` ${peso(Number(r.amount))}` : ""}</span><button name="one" value={`undo:${k}`} type="submit" className="link-button">Undo</button></>}

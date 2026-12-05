@@ -6,6 +6,7 @@ import { sql } from "@/lib/db";
 import { finalizePayroll, getPeriod, reopenPayroll, runPayroll, staleDeductions } from "@/lib/payroll-run";
 import { currentAccount } from "@/lib/accounts";
 import { peso } from "../../format";
+import { ensureHolidayPayTable } from "@/lib/holiday-pay";
 import { SubmitButton } from "../submit-button";
 
 export const dynamic = "force-dynamic";
@@ -60,6 +61,12 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
   const warnings = items.flatMap((i) => (i.details.warnings ?? []).map((w) => `${i.name}: ${w}`));
   const holidayNotes = items.flatMap((i) => (i.details.holidayNotes ?? []).map((w) => ({ name: i.name, note: w })));
   const scheduleNotes = items.flatMap((i) => (i.details.scheduleNotes ?? []).map((w) => ({ name: i.name, note: w })));
+  await ensureHolidayPayTable();
+  // Holidays ticked "Show on calendars" in Settings → Holidays.
+  const calHolidays = await sql<{ d: string; name: string; kind: string; store: string | null }[]>`
+    select h.holiday_date::text as d, h.name, h.kind, s.name as store from holidays h left join stores s on s.id = h.store_id
+    where h.show_on_calendar and h.holiday_date between ${period.period_start}::date and ${period.period_end}::date
+    order by h.holiday_date, h.name`;
   const draft = period.status === "draft";
   const stale = await staleDeductions(id);
   const isAdmin = (await currentAccount())?.role === "admin";
@@ -71,6 +78,16 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
         <h2>{period.period_start} to {period.period_end}</h2>
         <span className={`chip p-${period.status}`}>{period.status}</span>
       </div>
+      {calHolidays.length > 0 && (
+        <p className="holiday-line">
+          <span className="muted">Holidays in this cut-off:</span>{" "}
+          {calHolidays.map((h) => (
+            <span key={`${h.d}|${h.name}`} className="chip holiday-chip" title={h.store ? `${h.store} only` : "All stores"}>
+              {new Date(`${h.d}T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" })} · {h.name}{h.store ? ` (${h.store})` : ""}
+            </span>
+          ))}
+        </p>
+      )}
       <div className="toolbar">
         {draft && (
           <form action={run}><input type="hidden" name="id" value={id} /><SubmitButton pending="Computing… please wait">{items.length ? "Recompute payroll" : "Compute payroll"}</SubmitButton></form>

@@ -348,3 +348,21 @@ button.secondary.small-btn { padding: 4px 12px; font-size: 13px; }
 .row-with-delete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .row-with-delete { border-bottom: 1px solid var(--line); }
 .row-with-delete > .row-form { flex: 0 1 auto; border-bottom: 0; }
+.holiday-form { align-items: center; }
+.mini-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.holiday-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 8px; }
+.chip.holiday-chip { background: var(--warn-bg); color: var(--warn); }
+.holiday-form input[name=name] { width: 190px; }
+.holiday-form select[name=store_id] { width: 140px; }
+.holiday-form select[name=kind] { width: 145px; }
+.holiday-form input[name=rate] { width: 80px; }
+.holiday-form input[type=date] { width: 140px; }
+.holiday-form label.mini { gap: 4px; }
+.holiday-form * { min-width: 0; }
+.holiday-head { display: flex; gap: 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; padding-top: 4px; }
+.holiday-head span:nth-child(1) { width: 140px; }
+.holiday-head span:nth-child(2) { width: 190px; }
+.holiday-head span:nth-child(3) { width: 145px; }
+.holiday-head span:nth-child(4) { width: 140px; }
+.holiday-form { gap: 8px; }
+.holiday-form label.mini { gap: 0; }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
+import { ensureHolidayPayTable } from "@/lib/holiday-pay";
 import { currentAccount, scheduleStores } from "@/lib/accounts";
 import { addDays, isDate, mondayOf, weekDates } from "@/lib/week";
 import { manilaDate } from "@/lib/attendance";
@@ -98,8 +99,10 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
         select employee_id, work_date::text, shift_id from schedule_overrides
         where employee_id = any(${ids}::uuid[]) and work_date between ${dates[0]} and ${dates[6]}`
     : [];
+  await ensureHolidayPayTable(); // adds holidays.show_on_calendar on older databases
   const holidays = await sql<{ holiday_date: string; name: string }[]>`
-    select holiday_date::text, name from holidays where holiday_date between ${dates[0]} and ${dates[6]} and (store_id is null or store_id = ${store.id})`;
+    select holiday_date::text, name from holidays where holiday_date between ${dates[0]} and ${dates[6]} and (store_id is null or store_id = ${store.id})
+      and show_on_calendar`;
   const shiftName = new Map(shifts.map((s) => [s.id, s.name]));
   const shiftLabel = (id: string | null) => (id ? `${shiftName.get(id) ?? "Shift"}` : "Day off");
   const ov = new Map(overrides.map((o) => [`${o.employee_id}_${o.work_date}`, o.shift_id]));

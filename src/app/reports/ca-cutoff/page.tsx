@@ -1,6 +1,6 @@
 import { sql } from "@/lib/db";
 import { manilaDate } from "@/lib/attendance";
-import { currentCutoff, cutoffByStart, cutoffLabel, cutoffOptions, withPayrolls } from "@/lib/deductions";
+import { currentCutoff, cutoffByStart, cutoffLabel, reportCutoffs } from "@/lib/deductions";
 import { loadCutoffRules, loadPayrollCutoffs } from "@/lib/cutoff-settings";
 import { peso } from "../../format";
 import { PrintButton } from "../../payroll/[id]/payslip/[employeeId]/print-button";
@@ -21,7 +21,7 @@ export default async function CaPerCutoff({ searchParams }: { searchParams: Prom
   const view = cutoffByStart(sp.cutoff ?? "", rules, opened) ?? current;
   const store = /^[0-9a-f-]{36}$/i.test(sp.store ?? "") ? sp.store! : "";
 
-  const options = withPayrolls(cutoffOptions(today, 12, 0, rules), opened).filter((o) => o.start <= current.start);
+  const options = reportCutoffs(today, rules, opened);
   if (!options.some((o) => o.start === view.start)) options.push(view);
   options.sort((a, b) => b.start.localeCompare(a.start));
 

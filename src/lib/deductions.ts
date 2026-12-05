@@ -101,3 +101,17 @@ export function fitAfterPayrolls(p: Period, payrolls: Period[]): { period: Perio
   }
   return { period: p, clash: last };
 }
+
+/**
+ * Cut-offs for report pickers, newest first, matching Payroll → Payroll Cut-off: every opened payroll period with its
+ * own dates, then the current cut-off. Rule cut-offs from before the first opened payroll are left out (they were never
+ * used). With no payroll opened yet, the last `back` rule cut-offs are listed.
+ */
+export function reportCutoffs(today: string, rules: CutoffRules, payrolls: Period[], back = 12): Period[] {
+  const current = currentCutoff(today, rules, payrolls);
+  const firstStart = payrolls.length ? payrolls.reduce((a, q) => (q.start < a ? q.start : a), payrolls[0].start) : "";
+  const list = withPayrolls(cutoffOptions(today, back, 0, rules), payrolls)
+    .filter((o) => o.start <= current.start && (!firstStart || o.start >= firstStart));
+  if (!list.some((o) => o.start === current.start)) list.push(current);
+  return list.sort((a, b) => b.start.localeCompare(a.start)).slice(0, back + 1);
+}

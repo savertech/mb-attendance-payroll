@@ -375,3 +375,13 @@ button.secondary.small-btn { padding: 4px 12px; font-size: 13px; }
 .bulk-delete p { margin: 0; }
 .bulk-delete label { display: flex; flex-direction: row; align-items: center; gap: 8px; }
 .bulk-delete .inline { gap: 8px; }
+.wide-input { width: min(520px, 100%); }
+.inline-label { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.restore-saved summary { cursor: pointer; }
+.restore-saved[open] { flex-basis: 100%; padding: 8px 0; }
+.backup-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: flex-start; }
+.backup-actions form { margin: 0; }
+.backup-confirm label { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.backup-confirm label:has(input[type=file]) { flex-direction: column; align-items: flex-start; }
+.card.backup-danger { border-color: var(--bad); }
+.card.backup-danger h2 { color: var(--bad); }

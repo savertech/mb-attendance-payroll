@@ -7,6 +7,9 @@ import { ensureEmploymentStatusColumn } from "@/lib/employment-status";
 import { peso } from "../../format";
 import { TableSearch } from "../../table-search";
 import { EmployeePicker } from "../deductions/employee-picker";
+import { currentAccount } from "@/lib/accounts";
+import { FlashNotice } from "../../flash-notice";
+import { DeleteAdvance } from "./delete-button";
 
 const PAGE = "/payroll/cash-advances";
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -42,6 +45,32 @@ async function add(formData: FormData) {
     : `Added cash advances for ${emps.length} employees (${peso(total)} in total).`);
 }
 
+/**
+ * Delete a cash advance (admins only). Refused once any installment was deducted in a finalized payroll, because the
+ * payslips already show it; reopen that payroll first (which reverses the installment), or Cancel the advance instead.
+ */
+async function remove(formData: FormData) {
+  "use server";
+  const me = await currentAccount();
+  if (!me || me.role !== "admin") back("Not deleted: only admins can delete cash advances.", true);
+  const id = String(formData.get("id") ?? "");
+  if (!UUID.test(id)) back("Not deleted: cash advance not found.", true);
+  const [c] = await sql<{ name: string; amount: string; paid: number; periods: string | null }[]>`
+    select e.first_name || ' ' || e.last_name as name, c.amount::text,
+      (select count(*)::int from cash_advance_payments p where p.cash_advance_id = c.id) as paid,
+      (select string_agg(distinct to_char(pp.period_start, 'Mon FMDD') || '–' || to_char(pp.period_end, 'Mon FMDD, YYYY'), '; ')
+         from cash_advance_payments p join payroll_items i on i.id = p.payroll_item_id join payroll_periods pp on pp.id = i.period_id
+         where p.cash_advance_id = c.id) as periods
+    from cash_advances c join employees e on e.id = c.employee_id where c.id = ${id}`;
+  if (!c) back("Not deleted: cash advance not found.", true);
+  if (c.paid > 0) {
+    back(`Not deleted: ${c.name}'s ${peso(Number(c.amount))} cash advance already has installments in finalized payroll (${c.periods}). Reopen that payroll first, or use Cancel to stop further installments.`, true);
+  }
+  await sql`delete from cash_advances where id = ${id}`;
+  revalidatePath(PAGE);
+  back(`Deleted ${c.name}'s ${peso(Number(c.amount))} cash advance. Recompute any draft payroll so it no longer deducts it.`);
+}
+
 async function cancel(formData: FormData) {
   "use server";
   await sql`update cash_advances set status = 'cancelled' where id = ${String(formData.get("id"))} and status = 'active'`;
@@ -50,6 +79,7 @@ async function cancel(formData: FormData) {
 
 export default async function CashAdvances({ searchParams }: { searchParams: Promise<{ msg?: string; err?: string; from?: string; to?: string }> }) {
   const q = await searchParams;
+  const isAdmin = (await currentAccount())?.role === "admin";
   // Optional Granted date range filter for the list.
   const isDay = (v?: string) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? "") && !Number.isNaN(Date.parse(v!));
   let from = isDay(q.from) ? q.from! : "", to = isDay(q.to) ? q.to! : "";
@@ -68,7 +98,7 @@ export default async function CashAdvances({ searchParams }: { searchParams: Pro
   return (
     <>
       <p className="muted">Cash advances with an installment per cutoff. Installments are deducted each cutoff and applied when payroll is finalized.</p>
-      {q.msg && <p className={`notice${q.err ? " error" : ""}`}>{q.msg}</p>}
+      {q.msg && <FlashNotice text={q.msg} kind={q.err ? "error" : "success"} seconds={q.err ? 15 : 10} />}
       <section className="card stack">
         <h2>Add a cash advance</h2>
         <form action={add} className="deduction-form">
@@ -100,7 +130,12 @@ export default async function CashAdvances({ searchParams }: { searchParams: Pro
                 <td className="num">{peso(Number(r.amount))}</td><td className="num">{peso(Number(r.installment))}</td>
                 <td className="num"><b>{peso(Number(r.balance))}</b></td>
                 <td><span className={`chip p-${r.status}`}>{r.status}</span></td>
-                <td>{r.status === "active" && <form action={cancel}><input type="hidden" name="id" value={r.id} /><button className="secondary" type="submit">Cancel</button></form>}</td>
+                <td>
+                  <div className="row-actions">
+                    {r.status === "active" && <form action={cancel}><input type="hidden" name="id" value={r.id} /><button className="secondary small-btn" type="submit">Cancel</button></form>}
+                    {isAdmin && <DeleteAdvance action={remove} id={r.id} label={`${r.name}'s ${peso(Number(r.amount))} cash advance`} />}
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>

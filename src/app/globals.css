@@ -385,3 +385,7 @@ button.secondary.small-btn { padding: 4px 12px; font-size: 13px; }
 .backup-confirm label:has(input[type=file]) { flex-direction: column; align-items: flex-start; }
 .card.backup-danger { border-color: var(--bad); }
 .card.backup-danger h2 { color: var(--bad); }
+.row-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+.row-actions form { margin: 0; }
+#cash-advances td:last-child { white-space: nowrap; width: 1%; }
+.row-actions .device-confirm { flex-wrap: nowrap; gap: 6px; }

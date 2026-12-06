@@ -54,7 +54,7 @@ export default async function CashAdvanceDetails({ searchParams }: { searchParam
         <button type="submit">Show report</button>
         <PrintButton />
       </form>
-      <h2 className="report-title">Cash Advance Details · {storeName}</h2>
+      <h2 className="report-title">Cash Advance Statement · {storeName}</h2>
       <p className="muted">
         Paid counts installments on finalized payrolls only. Click a name to see that employee&apos;s full history.
       </p>

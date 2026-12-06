@@ -25,7 +25,7 @@ export default async function CashAdvanceStatement({ params }: { params: Promise
   return (
     <>
       <div className="no-print toolbar">
-        <Link href="/reports/cash-advance-details" className="muted">← Cash Advance Details</Link>
+        <Link href="/reports/cash-advance-details" className="muted">← Cash Advance Statement</Link>
         <PrintButton />
       </div>
       <article className="payslip">

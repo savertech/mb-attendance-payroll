@@ -10,6 +10,7 @@ import { EmployeePicker } from "../deductions/employee-picker";
 import { currentAccount } from "@/lib/accounts";
 import { FlashNotice } from "../../flash-notice";
 import { DeleteAdvance } from "./delete-button";
+import { AmountFields } from "./amount-fields";
 
 const PAGE = "/payroll/cash-advances";
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -27,7 +28,12 @@ async function add(formData: FormData) {
   const emps = await sql<{ id: string; name: string }[]>`
     select id, first_name || ' ' || last_name as name from employees where id = any(${ids}::uuid[]) and active order by last_name`;
   if (emps.length === 0) back("Those employees were not found.", true);
-  const each = emps.map((e) => ({ ...e, amount: num(`amt:${e.id}`) ?? mainAmount, installment: num(`inst:${e.id}`) ?? mainInst }));
+  // Per cutoff defaults to the amount (the whole advance comes off the next cutoff) unless one was typed.
+  const each = emps.map((e) => {
+    const own = num(`amt:${e.id}`);
+    const amount = own ?? mainAmount;
+    return { ...e, amount, installment: num(`inst:${e.id}`) ?? (own !== null ? own : mainInst) ?? amount };
+  });
   const bad = each.filter((x) => !(Number(x.amount) > 0) || !(Number(x.installment) > 0));
   if (bad.length) {
     back(emps.length === 1 || bad.length === emps.length
@@ -103,10 +109,9 @@ export default async function CashAdvances({ searchParams }: { searchParams: Pro
         <h2>Add a cash advance</h2>
         <form action={add} className="deduction-form">
           <div className="emp-field">
-            <EmployeePicker fields={[{ key: "amt", label: "Amount" }, { key: "inst", label: "Per cutoff" }]} emps={emps.map((e) => ({ id: e.id, label: e.label, storeId: e.store_id, store: e.store, position: e.position, rateType: e.rate_type, status: e.employment_status }))} />
+            <EmployeePicker fields={[{ key: "amt", label: "Amount" }, { key: "inst", label: "Per cutoff", follows: "amt" }]} emps={emps.map((e) => ({ id: e.id, label: e.label, storeId: e.store_id, store: e.store, position: e.position, rateType: e.rate_type, status: e.employment_status }))} />
           </div>
-          <label>Amount (₱)<input type="number" name="amount" min="1" step="0.01" /></label>
-          <label>Per cutoff (₱)<input type="number" name="installment" min="1" step="0.01" /></label>
+          <AmountFields />
           <label className="wide">Note<input name="note" maxLength={300} /></label>
           <div><button type="submit">Add cash advance</button></div>
         </form>

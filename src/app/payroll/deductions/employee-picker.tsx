@@ -75,7 +75,8 @@ function OnePicker({ emps }: { emps: PickEmp[] }) {
 
 /** Checklist of employees with store / position / pay type filters and Select all. Submits each as `employee_id`. */
 /** Per-employee boxes shown under the selection (Several mode); each posts as "<key>:<employee id>". */
-export type PerEmpField = { key: string; label: string };
+/** `follows`: copy that field's value as it is typed, until this box is edited by hand. */
+export type PerEmpField = { key: string; label: string; follows?: string };
 const DEFAULT_FIELDS: PerEmpField[] = [{ key: "amt", label: "Amount" }];
 
 function ManyPicker({ emps, fields }: { emps: PickEmp[]; fields: PerEmpField[] }) {
@@ -86,6 +87,13 @@ function ManyPicker({ emps, fields }: { emps: PickEmp[]; fields: PerEmpField[] }
   const [text, setText] = useState("");
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [amounts, setAmounts] = useState<Record<string, string>>({}); // per-employee values by "<key>:<id>", kept if unticked and ticked again
+  const [edited, setEdited] = useState<Set<string>>(new Set()); // follower boxes typed in by hand
+  const change = (key: string, id: string, v: string) => {
+    const next = { ...amounts, [`${key}:${id}`]: v };
+    for (const f of fields) if (f.follows === key && !edited.has(`${f.key}:${id}`)) next[`${f.key}:${id}`] = v;
+    if (fields.some((f) => f.key === key && f.follows)) setEdited(new Set(edited).add(`${key}:${id}`));
+    setAmounts(next);
+  };
   const guard = useRef<HTMLInputElement>(null);
 
   const stores = useMemo(() => [...new Map(emps.map((e) => [e.storeId, e.store])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [emps]);
@@ -171,7 +179,7 @@ function ManyPicker({ emps, fields }: { emps: PickEmp[]; fields: PerEmpField[] }
                   const k = `${f.key}:${e.id}`;
                   return (
                     <input key={f.key} type="number" name={k} min="0.01" step="0.01" className="small" placeholder={f.label}
-                      value={amounts[k] ?? ""} onChange={(ev) => setAmounts({ ...amounts, [k]: ev.target.value })}
+                      value={amounts[k] ?? ""} onChange={(ev) => change(f.key, e.id, ev.target.value)}
                       aria-label={`${f.label} for ${e.label}`} />
                   );
                 })}

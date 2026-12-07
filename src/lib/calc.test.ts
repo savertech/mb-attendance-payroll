@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeDay, manilaTime, nightMinutes, type Shift } from "./attendance";
-import { computePayroll, dayMultiplier, overtimeMultiplier, type EmployeePay } from "./payroll";
+import { computePayroll, dayMultiplier, overtimePayFor, type EmployeePay } from "./payroll";
 import { pagibig, philhealth, sss, sssMsc, withholdingTax } from "./ph-contributions";
 
 const day: Shift = { start: "08:00", end: "17:00", breakMinutes: 60 };
@@ -78,7 +78,7 @@ describe("contributions", () => {
 });
 
 describe("payroll", () => {
-  const emp: EmployeePay = { rateType: "daily", rate: 645, hoursPerDay: 8, minimumWageEarner: true };
+  const emp: EmployeePay = { rateType: "daily", rate: 645, hoursPerDay: 8, minimumWageEarner: true, overtimeRate: { unit: "30min", amount: 50 } };
   const full = (date: string, ot = 0) =>
     computeDay(date, day, [t(date, "08:00"), t(date, ot ? "19:00" : "17:00")], undefined, ot);
 
@@ -88,9 +88,14 @@ describe("payroll", () => {
     expect(dayMultiplier("special", true)).toBe(1.5);
     expect(dayMultiplier("regular_holiday", false)).toBe(2);
     expect(dayMultiplier("regular_holiday", true)).toBe(2.6);
-    expect(overtimeMultiplier("regular", false)).toBe(1.25);
-    expect(overtimeMultiplier("regular", true)).toBe(1.69);
-    expect(overtimeMultiplier("regular_holiday", false)).toBe(2.6);
+  });
+
+  it("overtime is paid in whole blocks at the flat overtime rate", () => {
+    expect(overtimePayFor(120, { unit: "hour", amount: 100 })).toBe(200);
+    expect(overtimePayFor(119, { unit: "hour", amount: 100 })).toBe(100);
+    expect(overtimePayFor(75, { unit: "30min", amount: 45 })).toBe(90);
+    expect(overtimePayFor(29, { unit: "30min", amount: 45 })).toBe(0);
+    expect(overtimePayFor(90, null)).toBe(0);
   });
 
   it("computes gross, deductions and net with cash advance", () => {
@@ -108,7 +113,7 @@ describe("payroll", () => {
     expect(r.daysPresent).toBe(14);
     expect(r.basicPay).toBe(9030); // 14 x 645
     expect(r.lateUndertimeDeduction).toBeCloseTo(30 * (645 / 480), 2);
-    expect(r.overtimePay).toBeCloseTo(120 * (645 / 480) * 1.25, 2);
+    expect(r.overtimePay).toBe(200); // 120 min = 4 blocks of 30 min x 50
     expect(r.withholdingTax).toBe(0);
     expect(r.cashAdvanceDeductions).toEqual([{ id: "CA1", amount: 1000 }]);
     expect(r.netPay).toBeCloseTo(r.grossPay - r.totalDeductions, 2);

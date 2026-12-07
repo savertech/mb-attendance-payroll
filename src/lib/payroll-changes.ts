@@ -136,7 +136,7 @@ export function diffPayroll(
       // Pay moved with no day, overtime or holiday change behind it: the rate or pay settings changed.
       const earnings = (x: ItemSnapshot) => n(n(x.basic_pay) - n(x.late_undertime_deduction) + n(x.overtime_pay) + n(x.night_diff_pay) + n(x.premium_pay));
       if (earnings(b) !== earnings(a) && dayChanges === 0) {
-        add("Rate / pay settings", `Basic pay ${peso(n(b.basic_pay))} → ${peso(n(a.basic_pay))}${n(b.overtime_pay) !== n(a.overtime_pay) ? `, overtime pay ${peso(n(b.overtime_pay))} → ${peso(n(a.overtime_pay))}` : ""} (rate or hours per day changed)`);
+        add("Rate / pay settings", `Basic pay ${peso(n(b.basic_pay))} → ${peso(n(a.basic_pay))}${n(b.overtime_pay) !== n(a.overtime_pay) ? `, overtime pay ${peso(n(b.overtime_pay))} → ${peso(n(a.overtime_pay))}` : ""} (rate, overtime rate or hours per day changed)`);
       }
       const gov = (x: ItemSnapshot) => n(n(x.sss_ee) + n(x.philhealth_ee) + n(x.pagibig_ee) + n(x.withholding_tax));
       if (gov(b) !== gov(a) && cats.size === 0) add("Gov't contributions / tax", `SSS, PhilHealth, Pag-IBIG and tax ${peso(gov(b))} → ${peso(gov(a))}`);

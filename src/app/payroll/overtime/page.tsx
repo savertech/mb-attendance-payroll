@@ -1,13 +1,15 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
-import { fmtTime } from "../../format";
+import { fmtTime, peso } from "../../format";
 import Link from "next/link";
 import { BulkBar, SelectAll } from "./bulk";
 import { FilterForm } from "../../filter-form";
 import { TableSearch } from "../../table-search";
 import { loadEmploymentStatuses } from "@/lib/employment-status";
 import { ensureSeparationDates } from "@/lib/separation";
+import { ensureOvertimeRates, OT_UNIT_LABEL } from "@/lib/pay-rates";
+import { overtimePayFor } from "@/lib/payroll";
 
 export const dynamic = "force-dynamic";
 
@@ -78,11 +80,15 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
   const here = qs ? `${PAGE}?${qs}` : PAGE;
   const stores = await sql<{ id: string; name: string }[]>`select id::text, name from stores order by name`;
   await ensureSeparationDates();
+  await ensureOvertimeRates();
   // OT shows up here after a payroll compute fills attendance_days (claimable = time past shift end).
-  const rows = await sql<{ employee_id: string; work_date: string; name: string; employee_no: string; store: string; time_out: Date | null; claimable: number; status: string | null; approved: number | null }[]>`
+  const rows = await sql<{ employee_id: string; work_date: string; name: string; employee_no: string; store: string; time_out: Date | null; claimable: number; status: string | null; approved: number | null; ot_name: string | null; ot_unit: "hour" | "30min" | null; ot_amount: string | null }[]>`
     select a.employee_id, a.work_date::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, a.time_out,
-           a.overtime_claimable_minutes as claimable, r.status, r.minutes as approved
+           a.overtime_claimable_minutes as claimable, r.status, r.minutes as approved,
+           coalesce(eo.name, dfo.name) as ot_name, coalesce(eo.unit, dfo.unit) as ot_unit, coalesce(eo.amount, dfo.amount)::text as ot_amount
     from attendance_days a join employees e on e.id = a.employee_id join stores s on s.id = a.store_id
+    left join overtime_rates eo on eo.id = e.overtime_rate_id
+    left join overtime_rates dfo on dfo.is_default
     left join overtime_requests r on r.employee_id = a.employee_id and r.work_date = a.work_date
     where a.overtime_claimable_minutes > 0 and a.work_date >= current_date - 45
       -- Separated employees: only days up to their separation date.
@@ -92,7 +98,11 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
     order by (r.status is null) desc, a.work_date desc, s.name`;
   return (
     <>
-      <p className="muted">Overtime approvals: only approved minutes are paid. Recompute payroll after deciding.</p>
+      <p className="muted">
+        Overtime approvals: only approved minutes are paid, at the overtime rate on <Link className="link" href="/settings/rates">Settings → Rates</Link>
+        {" "}(whole hours or 30-minute blocks per day). Recompute payroll after deciding.
+      </p>
+      {rows.some((r) => !r.ot_unit) && <p className="notice error">No overtime rate is set, so approved overtime pays ₱0. Add one on <Link className="link" href="/settings/rates">Settings → Rates</Link>.</p>}
       {msg && <p className="notice">{msg}</p>}
       <FilterForm className="toolbar no-print">
         <label>Store
@@ -121,11 +131,11 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
             <thead>
               <tr>
                 <th className="check">{rows.length > 0 && <SelectAll formId={FORM_ID} />}</th>
-                <th>Date</th><th>Employee</th><th>Store</th><th>Time out</th><th className="num">Worked past shift</th><th>Decision</th>
+                <th>Date</th><th>Employee</th><th>Store</th><th>Time out</th><th className="num">Worked past shift</th><th className="num">Overtime pay</th><th>Decision</th>
               </tr>
             </thead>
             <tbody>
-              {rows.length === 0 && <tr><td colSpan={7} className="muted">{storeId || emp ? "No overtime matches these filters." : "No overtime to review."}</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={8} className="muted">{storeId || emp ? "No overtime matches these filters." : "No overtime to review."}</td></tr>}
               {rows.map((r) => {
                 const k = keyOf(r.employee_id, r.work_date);
                 return (
@@ -135,6 +145,15 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
                     </td>
                     <td>{r.work_date}</td><td>{r.name} <span className="muted">{r.employee_no}</span></td><td>{r.store}</td><td>{fmtTime(r.time_out)}</td>
                     <td className="num">{r.claimable} min</td>
+                    <td className="num" title={r.ot_unit ? `${r.ot_name}: ${peso(Number(r.ot_amount))} ${OT_UNIT_LABEL[r.ot_unit]}` : "No overtime rate set"}>
+                      {(() => {
+                        const rate = r.ot_unit ? { unit: r.ot_unit, amount: Number(r.ot_amount) } : null;
+                        if (r.status === "approved") return peso(overtimePayFor(r.approved ?? 0, rate));
+                        if (r.status === "rejected") return <span className="muted">—</span>;
+                        return <span className="muted">{peso(overtimePayFor(r.claimable, rate))} if all approved</span>;
+                      })()}
+                      {r.ot_unit && <div className="small-note muted">{peso(Number(r.ot_amount))} {OT_UNIT_LABEL[r.ot_unit]}</div>}
+                    </td>
                     <td>
                       <span className="inline">
                         <input type="number" name={`m:${k}`} min={1} max={r.claimable} defaultValue={r.approved ?? r.claimable} className="small" aria-label="Minutes to approve" />

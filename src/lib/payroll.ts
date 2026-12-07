@@ -17,6 +17,20 @@ export interface EmployeePay {
   rate: number; // PHP per hour or per day
   hoursPerDay: number; // usually 8; used to convert daily -> hourly
   minimumWageEarner: boolean; // exempt from withholding tax
+  /** Flat overtime rate from Settings → Rates (the employee's own, else the default). None = overtime is not paid. */
+  overtimeRate?: OvertimeRate | null;
+}
+
+export type OvertimeUnit = "hour" | "30min";
+export interface OvertimeRate { unit: OvertimeUnit; amount: number }
+
+/**
+ * Overtime pay for one day's approved minutes: whole blocks only (per hour = 60 min, per 30 minutes = 30 min) x the amount.
+ * The owner's rule (Dec 2026): no 125% / rest day / holiday multipliers and no overtime night differential.
+ */
+export function overtimePayFor(minutes: number, rate: OvertimeRate | null | undefined): number {
+  if (!rate || !(minutes > 0)) return 0;
+  return r2(Math.floor(minutes / (rate.unit === "hour" ? 60 : 30)) * rate.amount);
 }
 
 export interface CashAdvance {
@@ -46,12 +60,6 @@ export function dayMultiplier(dayType: DayType, restDay: boolean): number {
   const m = { regular: 1.0, special: 1.3, regular_holiday: 2.0, double_holiday: 3.0 }[dayType];
   if (!restDay) return m;
   return dayType === "regular" ? 1.3 : dayType === "special" ? 1.5 : r2(m * 1.3);
-}
-
-/** Overtime multiplier: +25% on ordinary days, +30% of the day rate on rest days/holidays. */
-export function overtimeMultiplier(dayType: DayType, restDay: boolean): number {
-  const m = dayMultiplier(dayType, restDay);
-  return dayType === "regular" && !restDay ? 1.25 : r2(m * 1.3);
 }
 
 export interface PayrollResult {
@@ -104,7 +112,6 @@ export function computePayroll(
       continue;
     }
     const m = dayMultiplier(dayType, restDay);
-    const om = overtimeMultiplier(dayType, restDay);
     daysPresent++;
     regMin += d.regularMinutes;
     late += d.lateMinutes;
@@ -113,10 +120,11 @@ export function computePayroll(
     basic += d.scheduledMinutes * perMin;
     lateUt += Math.min(d.scheduledMinutes, d.lateMinutes + d.undertimeMinutes) * perMin;
     premium += d.regularMinutes * perMin * (m - 1);
-    ot += d.overtimeApprovedMinutes * perMin * om;
-    nd += d.nightDiffMinutes * perMin * m * 0.1 + d.overtimeNightDiffMinutes * perMin * om * 0.1;
+    ot += overtimePayFor(d.overtimeApprovedMinutes, emp.overtimeRate);
+    nd += d.nightDiffMinutes * perMin * m * 0.1; // regular hours only; overtime is paid at the flat overtime rate
   }
 
+  if (otMin > 0 && !emp.overtimeRate) warnings.push("Approved overtime not paid: no overtime rate set (Settings → Rates)");
   holiday += opts.holidayPayAmount ?? 0;
   basic = r2(basic); lateUt = r2(lateUt); premium = r2(premium);
   holiday = r2(holiday); ot = r2(ot); nd = r2(nd);

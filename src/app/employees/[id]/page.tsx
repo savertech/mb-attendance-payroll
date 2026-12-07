@@ -3,7 +3,7 @@ import { ensureSeparationDates } from "@/lib/separation";
 import { notFound } from "next/navigation";
 import { sql } from "@/lib/db";
 import { ensureEmploymentStatusColumn } from "@/lib/employment-status";
-import { ensurePayRates } from "@/lib/pay-rates";
+import { ensureOvertimeRates, ensurePayRates } from "@/lib/pay-rates";
 import type { FormValues } from "@/lib/employee-form";
 import { EmployeeForm } from "../employee-form";
 import { formOptions } from "../options";
@@ -19,14 +19,15 @@ export default async function EditEmployee({ params, searchParams }: { params: P
   await ensureSeparationDates();
   await ensureEmploymentStatusColumn();
   await ensurePayRates();
+  await ensureOvertimeRates();
   const [e] = await sql<Record<string, unknown>[]>`
     select employee_no, first_name, last_name, position, coalesce(employment_status, '') as employment_status, store_id::text, coalesce(shift_id::text, '') as shift_id, rest_days,
-           rate_type, rate::text, coalesce(pay_rate_id::text, 'custom-' || rate_type) as pay_rate, hours_per_day::text, minimum_wage_earner, coalesce(device_user_id, '') as device_user_id,
+           rate_type, rate::text, coalesce(pay_rate_id::text, 'custom-' || rate_type) as pay_rate, coalesce(overtime_rate_id::text, '') as overtime_rate, hours_per_day::text, minimum_wage_earner, coalesce(device_user_id, '') as device_user_id,
            sss_no, philhealth_no, pagibig_no, tin, phone, email, address, birth_date::text, hired_on::text,
            emergency_contact, emergency_phone, active, separated_on::text, notes
     from employees where id = ${id}`;
   if (!e) notFound();
-  const { stores, shifts, statuses, rates } = await formOptions();
+  const { stores, shifts, statuses, rates, otRates } = await formOptions();
   const initial: FormValues = {};
   for (const [k, v] of Object.entries(e)) {
     if (k === "rest_days") initial[k] = (v as number[]).map(String);
@@ -52,7 +53,7 @@ export default async function EditEmployee({ params, searchParams }: { params: P
         </span>
       </div>
       {saved && <p className="notice">Saved.</p>}
-      <EmployeeForm id={id} initial={initial} stores={stores} shifts={shifts} statuses={statuses} rates={rates} />
+      <EmployeeForm id={id} initial={initial} stores={stores} shifts={shifts} statuses={statuses} rates={rates} otRates={otRates} />
       {me?.role === "admin" && (
         <DeleteEmployee
           id={id}

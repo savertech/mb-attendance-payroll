@@ -2,11 +2,12 @@
 import { useActionState, useState } from "react";
 import { saveEmployee } from "./actions";
 import { DAYS, type FormValues } from "@/lib/employee-form";
-import type { PayRate } from "@/lib/pay-rates";
+import type { OvertimeRateRow, PayRate } from "@/lib/pay-rates";
+import { OT_UNIT_LABEL } from "@/lib/rate-labels";
 
 interface Opt { id: string; name: string }
 
-export function EmployeeForm({ initial, stores, shifts, statuses, rates, id }: { initial: FormValues; stores: Opt[]; shifts: Opt[]; statuses: string[]; rates: PayRate[]; id?: string }) {
+export function EmployeeForm({ initial, stores, shifts, statuses, rates, otRates, id }: { initial: FormValues; stores: Opt[]; shifts: Opt[]; statuses: string[]; rates: PayRate[]; otRates: OvertimeRateRow[]; id?: string }) {
   const [state, action, pending] = useActionState(saveEmployee, null);
   const v = state?.values ?? initial;
   const val = (k: string) => (typeof v[k] === "string" ? (v[k] as string) : "");
@@ -74,6 +75,16 @@ export function EmployeeForm({ initial, stores, shifts, statuses, rates, id }: {
         <legend>Pay</legend>
         <div className="grid-form">
           <RateFields rates={rates} choice={val("pay_rate") || `custom-${val("rate_type") || "daily"}`} amount={val("rate")} />
+          <label>Overtime rate
+            <select name="overtime_rate" defaultValue={val("overtime_rate")}>
+              {(() => {
+                const d = otRates.find((r) => r.is_default);
+                return <option value="">{d ? `Default: ${d.name} (₱${pesoAmt(d.amount)} ${OT_UNIT_LABEL[d.unit]})` : "Default (none set yet)"}</option>;
+              })()}
+              {otRates.filter((r) => !r.is_default).map((r) => <option key={r.id} value={r.id}>{r.name} (₱{pesoAmt(r.amount)} {OT_UNIT_LABEL[r.unit]})</option>)}
+            </select>
+            <span className="small-note muted">Set on Settings → Rates. Pays approved overtime in whole blocks.</span>
+          </label>
           {field("hours_per_day", "Hours per day", { type: "number", min: "1", max: "24", step: "0.5" })}
           <label className="check"><input type="checkbox" name="minimum_wage_earner" defaultChecked={val("minimum_wage_earner") === "on" || val("minimum_wage_earner") === "1"} />Minimum wage earner (no withholding tax)</label>
         </div>

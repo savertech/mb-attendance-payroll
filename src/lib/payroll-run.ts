@@ -7,6 +7,7 @@ import { loadActiveShifts, loadAutoMatchShift } from "./attendance-settings";
 import { loadHolidayDecisions } from "./holiday-pay";
 import { computePayroll, type DayType, type PayDay } from "./payroll";
 import { datesBetween, dayOfWeek } from "./periods";
+import { ensureOvertimeRates } from "./pay-rates";
 import { ensureSeparationDates } from "./separation";
 import { diffPayroll, type DaySnapshot, type ItemSnapshot, type PayrollChanges } from "./payroll-changes";
 
@@ -106,14 +107,20 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
   const to = new Date(`${period.period_end}T23:59:59+08:00`).getTime() + 36 * 3600_000;
 
   await ensureSeparationDates();
+  await ensureOvertimeRates();
   const emps = await sql<{
     id: string; store_id: string; rest_days: number[]; rate_type: "hourly" | "daily"; rate: string;
     hours_per_day: string; minimum_wage_earner: boolean; start_time: string | null; end_time: string | null;
     break_minutes: number | null; grace_minutes: number; min_overtime_minutes: number; shift_name: string | null; separated_on: string | null;
+    ot_unit: "hour" | "30min" | null; ot_amount: string | null;
   }[]>`
     select e.id, case when e.active then null else e.separated_on::text end as separated_on, e.store_id, e.rest_days, e.rate_type, e.rate::text, e.hours_per_day::text, e.minimum_wage_earner, s.name as shift_name,
-           s.start_time::text, s.end_time::text, s.break_minutes, st.grace_minutes, st.min_overtime_minutes
+           s.start_time::text, s.end_time::text, s.break_minutes, st.grace_minutes, st.min_overtime_minutes,
+           -- Overtime rate: the employee's own, else the default (Settings → Rates).
+           coalesce(eo.unit, dfo.unit) as ot_unit, coalesce(eo.amount, dfo.amount)::text as ot_amount
     from employees e join stores st on st.id = e.store_id left join shifts s on s.id = e.shift_id
+    left join overtime_rates eo on eo.id = e.overtime_rate_id
+    left join overtime_rates dfo on dfo.is_default
     -- Separated employees stay only in the cutoff that contains their separation date (and earlier ones).
     where e.active or e.separated_on >= ${period.period_start}::date`;
   const ids = emps.map((e) => e.id);
@@ -237,7 +244,8 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
     if (e.separated_on && !days.some((d) => d.result.status === "present" || d.result.status === "incomplete")) continue;
     if (e.separated_on) scheduleNotes.push(`Separated on ${fmtDay(e.separated_on)}: paid for days up to that date only. Not included in later cutoffs.`);
     const pay = computePayroll(
-      { rateType: e.rate_type, rate: Number(e.rate), hoursPerDay: Number(e.hours_per_day), minimumWageEarner: e.minimum_wage_earner },
+      { rateType: e.rate_type, rate: Number(e.rate), hoursPerDay: Number(e.hours_per_day), minimumWageEarner: e.minimum_wage_earner,
+        overtimeRate: e.ot_unit && e.ot_amount ? { unit: e.ot_unit, amount: Number(e.ot_amount) } : null },
       days,
       { contributionSchedule: "split", cutoff: period.cutoff, holidayPayAmount: holidayPay },
       (advancesBy.get(e.id) ?? []).map((a) => ({ id: a.id, balance: Number(a.balance), installment: installmentFor(a, period) })),

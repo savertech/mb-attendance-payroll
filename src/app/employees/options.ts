@@ -1,6 +1,6 @@
 import { sql } from "@/lib/db";
 import { loadEmploymentStatuses } from "@/lib/employment-status";
-import { loadPayRates } from "@/lib/pay-rates";
+import { loadOvertimeRates, loadPayRates } from "@/lib/pay-rates";
 
 export async function formOptions() {
   const stores = await sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`;
@@ -9,5 +9,6 @@ export async function formOptions() {
     from shifts where active order by start_time`;
   const statuses = await loadEmploymentStatuses();
   const rates = await loadPayRates();
-  return { stores, shifts, statuses, rates };
+  const otRates = await loadOvertimeRates();
+  return { stores, shifts, statuses, rates, otRates };
 }

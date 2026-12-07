@@ -5,7 +5,7 @@ import { sql } from "@/lib/db";
 import { currentAccount } from "@/lib/accounts";
 import { formValues, parseEmployee, type FormValues } from "@/lib/employee-form";
 import { ensureEmploymentStatusColumn, loadEmploymentStatuses } from "@/lib/employment-status";
-import { CUSTOM_CHOICES, ensurePayRates } from "@/lib/pay-rates";
+import { CUSTOM_CHOICES, ensureOvertimeRates, ensurePayRates } from "@/lib/pay-rates";
 
 export interface SaveState {
   error: string;
@@ -33,9 +33,19 @@ export async function saveEmployee(prev: SaveState | null, fd: FormData): Promis
   } else if (choice) {
     return fail("Choose a rate type.");
   }
+  // Overtime rate: blank = the default overtime rate.
+  await ensureOvertimeRates();
+  const otChoice = typeof values.overtime_rate === "string" ? values.overtime_rate : "";
+  let overtime_rate_id: string | null = null;
+  if (otChoice) {
+    if (!/^[0-9a-f-]{36}$/i.test(otChoice)) return fail("Choose an overtime rate.");
+    const [o] = await sql<{ id: string; is_default: boolean }[]>`select id, is_default from overtime_rates where id = ${otChoice}`;
+    if (!o) return fail("That overtime rate was deleted. Choose another one.");
+    overtime_rate_id = o.is_default ? null : o.id;
+  }
   const parsed = parseEmployee(values);
   if ("error" in parsed) return fail(parsed.error);
-  const e = { ...parsed.data, pay_rate_id };
+  const e = { ...parsed.data, pay_rate_id, overtime_rate_id };
   await ensureEmploymentStatusColumn();
   if (e.employment_status && !(await loadEmploymentStatuses()).includes(e.employment_status)) return fail("Choose an employment status from the list.");
   const id = typeof values.id === "string" && /^[0-9a-f-]{36}$/i.test(values.id) ? values.id : null;

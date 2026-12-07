@@ -4,7 +4,7 @@ import { TableSearch } from "../../table-search";
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
-import { finalizePayroll, getPeriod, reopenPayroll, runPayroll, staleDeductions } from "@/lib/payroll-run";
+import { finalizePayroll, getPeriod, payrollChanges, reopenPayroll, runPayroll, staleDeductions } from "@/lib/payroll-run";
 import { currentAccount } from "@/lib/accounts";
 import { peso } from "../../format";
 import { ensureHolidayPayTable } from "@/lib/holiday-pay";
@@ -69,7 +69,9 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
     where h.show_on_calendar and h.holiday_date between ${period.period_start}::date and ${period.period_end}::date
     order by h.holiday_date, h.name`;
   const draft = period.status === "draft";
-  const stale = await staleDeductions(id);
+  // Drafts: everything that changed since the last compute. Finalized: only deductions (they're locked otherwise).
+  const changes = draft && items.length ? await payrollChanges(id) : null;
+  const stale = draft ? [] : await staleDeductions(id);
   const isAdmin = (await currentAccount())?.role === "admin";
 
   return (
@@ -107,6 +109,32 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
           <button type="submit" className="secondary">Filter</button>
         </FilterForm>
       </div>
+
+      {changes && changes.employees.length > 0 && (
+        <div className="warnbox recompute-notice">
+          <p>
+            <b>Payroll needs to be recomputed.</b> Changes were made after this payroll was last computed that affect{" "}
+            {changes.employees.length} employee{changes.employees.length === 1 ? "" : "s"}:{" "}
+            {changes.categories.map((c) => `${c.category} (${c.employees})`).join(", ")}.
+          </p>
+          <p>
+            If recomputed now: total gross {peso(changes.totals.grossBefore)} → <b>{peso(changes.totals.grossAfter)}</b>,
+            total net pay {peso(changes.totals.netBefore)} → <b>{peso(changes.totals.netAfter)}</b>.
+            Click <b>Recompute payroll</b> to apply them; this notice clears after.
+          </p>
+          <details>
+            <summary>See what changed</summary>
+            <ul>
+              {changes.employees.map((e) => (
+                <li key={e.employeeId}>
+                  <b>{e.name}</b> · {e.categories.join(", ")}
+                  <ul>{e.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </div>
+      )}
 
       {items.length > 0 && (
         <section className="kpis">

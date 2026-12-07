@@ -8,6 +8,7 @@ import { loadHolidayDecisions } from "./holiday-pay";
 import { computePayroll, type DayType, type PayDay } from "./payroll";
 import { datesBetween, dayOfWeek } from "./periods";
 import { ensureSeparationDates } from "./separation";
+import { diffPayroll, type DaySnapshot, type ItemSnapshot, type PayrollChanges } from "./payroll-changes";
 
 const hhmm = (t: string) => t.slice(0, 5);
 
@@ -64,11 +65,42 @@ export async function staleDeductions(periodId: string): Promise<string[]> {
     .map((i) => i.name);
 }
 
+export type DayRow = Record<string, unknown> & { employee_id: string; work_date: string };
+export type ItemRow = Record<string, unknown> & { employee_id: string; details: Record<string, unknown> };
+
 /** (Re)compute attendance_days and payroll_items for a draft period. */
 export async function runPayroll(periodId: string): Promise<{ employees: number; warnings: number }> {
   const period = await getPeriod(periodId);
   if (!period) throw new Error("Period not found");
   if (period.status !== "draft") throw new Error("Only draft periods can be recomputed");
+  const { dayRows, itemRows, warnings } = await computePeriod(period);
+  if (itemRows.length === 0 && dayRows.length === 0) return { employees: 0, warnings: 0 };
+
+  await sql.begin(async (tx) => {
+    // One recompute per period at a time; a second click waits for the first instead of fighting over the same rows.
+    await tx`select pg_advisory_xact_lock(hashtext(${"payroll:" + periodId}))`;
+    const [p] = await tx<{ status: string }[]>`select status from payroll_periods where id = ${periodId} for update`;
+    if (!p || p.status !== "draft") throw new Error("Only draft periods can be recomputed");
+    await tx`delete from payroll_items where period_id = ${periodId}`;
+    // Days after a separation date computed earlier (before the employee was separated) are no longer theirs.
+    await tx`delete from attendance_days a using employees e
+             where e.id = a.employee_id and not e.active and a.work_date > e.separated_on
+               and a.work_date between ${period.period_start}::date and ${period.period_end}::date`;
+    for (let i = 0; i < dayRows.length; i += 1000) await upsertDays(tx, dayRows.slice(i, i + 1000));
+    for (let i = 0; i < itemRows.length; i += 500) {
+      const chunk = itemRows.slice(i, i + 500).map((r) => ({ ...r, details: sql.json(r.details as never) }));
+      await tx`insert into payroll_items ${tx(chunk as never, Object.keys(chunk[0]) as never)}`;
+    }
+  });
+  return { employees: itemRows.length, warnings };
+}
+
+/**
+ * Works out attendance days and payroll items for a period from the current data, without saving anything.
+ * runPayroll saves the result; payrollChanges compares it with what was saved at the last compute.
+ */
+export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRow[]; itemRows: ItemRow[]; warnings: number }> {
+  const periodId = period.id;
   const dates = datesBetween(period.period_start, period.period_end);
   const from = new Date(`${period.period_start}T00:00:00+08:00`).getTime() - 12 * 3600_000;
   const to = new Date(`${period.period_end}T23:59:59+08:00`).getTime() + 36 * 3600_000;
@@ -85,7 +117,7 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
     -- Separated employees stay only in the cutoff that contains their separation date (and earlier ones).
     where e.active or e.separated_on >= ${period.period_start}::date`;
   const ids = emps.map((e) => e.id);
-  if (ids.length === 0) return { employees: 0, warnings: 0 };
+  if (ids.length === 0) return { dayRows: [], itemRows: [], warnings: 0 };
 
   const [punches, overrides, ot, holidays, advances, deductions, activeShifts, autoOn, holidayDecisions] = await Promise.all([
     sql<{ employee_id: string; punched_at: Date }[]>`
@@ -117,8 +149,8 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
   // Compute everything in memory first, then write it with a few bulk statements. Writing row by row meant
   // ~1,300 round trips to the database, which takes minutes over the internet to Supabase.
   let warnings = 0;
-  const dayRows: Record<string, unknown>[] = [];
-  const itemRows: Record<string, unknown>[] = [];
+  const dayRows: DayRow[] = [];
+  const itemRows: ItemRow[] = [];
   const dayRow = (employeeId: string, storeId: string, d: ReturnType<typeof computeDay>, status: string = d.status) => ({
     employee_id: employeeId, work_date: d.date, store_id: storeId, status, time_in: d.timeIn, time_out: d.timeOut,
     scheduled_minutes: d.scheduledMinutes, regular_minutes: d.regularMinutes, late_minutes: d.lateMinutes,
@@ -222,27 +254,10 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
       cash_advance_total: pay.cashAdvanceDeductions.reduce((a, c) => a + c.amount, 0),
       other_deductions_total: pay.otherDeductions.reduce((a, c) => a + c.amount, 0),
       total_deductions: pay.totalDeductions, net_pay: pay.netPay,
-      details: sql.json({ cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings, scheduleNotes, holidayNotes } as never),
+      details: { cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings, scheduleNotes, holidayNotes },
     });
   }
-
-  await sql.begin(async (tx) => {
-    // One recompute per period at a time; a second click waits for the first instead of fighting over the same rows.
-    await tx`select pg_advisory_xact_lock(hashtext(${"payroll:" + periodId}))`;
-    const [p] = await tx<{ status: string }[]>`select status from payroll_periods where id = ${periodId} for update`;
-    if (!p || p.status !== "draft") throw new Error("Only draft periods can be recomputed");
-    await tx`delete from payroll_items where period_id = ${periodId}`;
-    // Days after a separation date computed earlier (before the employee was separated) are no longer theirs.
-    await tx`delete from attendance_days a using employees e
-             where e.id = a.employee_id and not e.active and a.work_date > e.separated_on
-               and a.work_date between ${period.period_start}::date and ${period.period_end}::date`;
-    for (let i = 0; i < dayRows.length; i += 1000) await upsertDays(tx, dayRows.slice(i, i + 1000));
-    for (let i = 0; i < itemRows.length; i += 500) {
-      const chunk = itemRows.slice(i, i + 500);
-      await tx`insert into payroll_items ${tx(chunk as never, Object.keys(chunk[0]) as never)}`;
-    }
-  });
-  return { employees: itemRows.length, warnings };
+  return { dayRows, itemRows, warnings };
 }
 
 type Tx = TransactionSql<Record<string, never>>;
@@ -307,4 +322,35 @@ export async function reopenPayroll(periodId: string) {
     await tx`delete from cash_advance_payments c using payroll_items i where i.id = c.payroll_item_id and i.period_id = ${periodId}`;
     await tx`update payroll_periods set status = 'draft' where id = ${periodId}`;
   });
+}
+
+/**
+ * What changed since this draft payroll was last computed, worked out by computing it again from today's data
+ * (nothing is saved) and comparing. Null when there is nothing to compare (not a draft, or never computed).
+ */
+export async function payrollChanges(periodId: string): Promise<PayrollChanges | null> {
+  const period = await getPeriod(periodId);
+  if (!period || period.status !== "draft") return null;
+  const items = await sql<(ItemSnapshot & { name: string })[]>`
+    select i.employee_id, i.store_id, i.basic_pay::text, i.late_undertime_deduction::text, i.holiday_pay::text, i.overtime_pay::text,
+           i.night_diff_pay::text, i.premium_pay::text, i.gross_pay::text, i.sss_ee::text, i.philhealth_ee::text, i.pagibig_ee::text,
+           i.withholding_tax::text, i.cash_advance_total::text, i.net_pay::text, i.details
+    from payroll_items i where i.period_id = ${periodId}`;
+  if (items.length === 0) return null;
+  const [days, fresh] = await Promise.all([
+    sql<DaySnapshot[]>`
+      select a.employee_id, a.work_date::text, a.status, a.time_in, a.time_out, a.scheduled_minutes, a.late_minutes,
+             a.undertime_minutes, a.overtime_approved_minutes
+      from attendance_days a join payroll_items i on i.employee_id = a.employee_id and i.period_id = ${periodId}
+      where a.work_date between ${period.period_start}::date and ${period.period_end}::date`,
+    computePeriod(period),
+  ]);
+  const ids = [...new Set([...items.map((i) => i.employee_id), ...fresh.itemRows.map((i) => i.employee_id)])];
+  const names = new Map((await sql<{ id: string; name: string }[]>`
+    select id, first_name || ' ' || last_name as name from employees where id = any(${ids}::uuid[])`).map((e) => [e.id, e.name]));
+  return diffPayroll(
+    { items, days },
+    { items: fresh.itemRows as unknown as ItemSnapshot[], days: fresh.dayRows as unknown as DaySnapshot[] },
+    names,
+  );
 }

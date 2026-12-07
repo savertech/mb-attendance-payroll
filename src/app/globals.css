@@ -400,3 +400,8 @@ button.link-btn { background: none; border: 0; padding: 0; margin-top: 2px; colo
 .ca-edit-opt input { margin-top: 2px; }
 .ca-edit-btns { display: flex; gap: 6px; }
 .ca-once { font-size: 12px; }
+.recompute-notice { border-left: 4px solid var(--warn); }
+.recompute-notice p { margin: 0 0 6px; }
+.recompute-notice summary { cursor: pointer; font-weight: 600; }
+.recompute-notice ul { margin: 6px 0 0; padding-left: 20px; }
+.recompute-notice ul ul { margin: 2px 0 6px; }

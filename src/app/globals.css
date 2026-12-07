@@ -400,7 +400,8 @@ button.link-btn { background: none; border: 0; padding: 0; margin-top: 2px; colo
 .ca-edit-opt input { margin-top: 2px; }
 .ca-edit-btns { display: flex; gap: 6px; }
 .ca-once { font-size: 12px; }
-.recompute-notice { border-left: 4px solid var(--warn); }
+/* Own colour (light rose) so it stands out from the yellow schedule / holiday notices. */
+.recompute-notice { background: var(--bad-bg); color: var(--bad); border: 1px solid var(--bad); border-left: 5px solid var(--bad); }
 .recompute-notice p { margin: 0 0 6px; }
 .recompute-notice summary { cursor: pointer; font-weight: 600; }
 .recompute-notice ul { margin: 6px 0 0; padding-left: 20px; }

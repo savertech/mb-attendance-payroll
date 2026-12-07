@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ensureSeparationDates } from "@/lib/separation";
 import { FilterForm } from "../filter-form";
 import { sql } from "@/lib/db";
 import { peso } from "../format";
@@ -19,9 +20,10 @@ export default async function Employees({ searchParams }: { searchParams: Promis
   const isAdmin = me?.role === "admin";
   const back = `/employees?${new URLSearchParams({ q, store, status, emp })}`;
   const stores = await sql<{ id: string; name: string }[]>`select id, name from stores order by name`;
+  await ensureSeparationDates();
   const like = `%${q.trim()}%`;
-  const rows = await sql<{ id: string; employee_no: string; name: string; position: string | null; employment_status: string | null; store: string; rate_type: string; rate: string; device_user_id: string | null; active: boolean; shift: string | null }[]>`
-    select e.id, e.employee_no, e.last_name || ', ' || e.first_name as name, e.position, e.employment_status, s.name as store, e.rate_type, e.rate::text,
+  const rows = await sql<{ id: string; employee_no: string; name: string; position: string | null; employment_status: string | null; store: string; rate_type: string; rate: string; device_user_id: string | null; active: boolean; separated_on: string | null; shift: string | null }[]>`
+    select e.id, e.employee_no, e.last_name || ', ' || e.first_name as name, e.position, e.employment_status, e.separated_on::text, s.name as store, e.rate_type, e.rate::text,
            e.device_user_id, e.active, sh.name as shift
     from employees e join stores s on s.id = e.store_id left join shifts sh on sh.id = e.shift_id
     where true
@@ -83,7 +85,7 @@ export default async function Employees({ searchParams }: { searchParams: Promis
             {rows.map((r) => (
               <tr key={r.id} className={r.active ? "" : "inactive"}>
                 {canEdit && <td className="check"><input type="checkbox" name="ids" value={r.id} aria-label={`Select ${r.name}`} /></td>}
-                <td><Link className="link" href={`/employees/${r.id}`}>{r.name}</Link>{!r.active && <span className="muted"> (inactive)</span>}</td>
+                <td><Link className="link" href={`/employees/${r.id}`}>{r.name}</Link>{!r.active && <span className="muted"> (separated{r.separated_on ? ` ${new Date(`${r.separated_on}T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}` : ""})</span>}</td>
                 <td>{r.employee_no}</td>
                 <td>{r.position ?? "—"}</td>
                 <td>{r.employment_status ?? <span className="muted">Not set</span>}</td>

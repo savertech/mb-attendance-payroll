@@ -26,6 +26,10 @@ describe("parseEmployee", () => {
     expect("data" in a && a.data.separated_on).toBe(null);
     expect("data" in b && b.data.separated_on).toBe("2026-12-01");
   });
+  it("requires a separation date when separated / inactive", () => {
+    expect(parseEmployee({ ...base, active: "0" })).toMatchObject({ error: expect.stringContaining("separation date") });
+    expect(parseEmployee({ ...base, active: "0", hired_on: "2026-05-01", separated_on: "2026-04-30" })).toMatchObject({ error: expect.stringContaining("before the date hired") });
+  });
   it("formValues collects repeated rest_days and skips action fields", () => {
     const fd = new FormData();
     fd.append("rest_days", "0"); fd.append("rest_days", "6"); fd.append("$ACTION_ID_x", ""); fd.append("first_name", "A");

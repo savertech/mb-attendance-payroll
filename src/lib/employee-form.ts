@@ -87,6 +87,10 @@ export function parseEmployee(v: FormValues): { data: EmployeeInput } | { error:
     dates[k] = d;
   }
   const active = s("active") !== "0";
+  // A separated employee must have a separation date: payroll keeps them in the cutoff that contains it and drops them
+  // from every later cutoff (payroll, Overtime, Holiday pay).
+  if (!active && !dates.separated_on) return { error: "Enter the separation date. It is required when the status is Separated / inactive." };
+  if (!active && dates.hired_on && dates.separated_on! < dates.hired_on) return { error: "Separation date can't be before the date hired." };
 
   return {
     data: {

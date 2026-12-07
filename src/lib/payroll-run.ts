@@ -7,6 +7,7 @@ import { loadActiveShifts, loadAutoMatchShift } from "./attendance-settings";
 import { loadHolidayDecisions } from "./holiday-pay";
 import { computePayroll, type DayType, type PayDay } from "./payroll";
 import { datesBetween, dayOfWeek } from "./periods";
+import { ensureSeparationDates } from "./separation";
 
 const hhmm = (t: string) => t.slice(0, 5);
 
@@ -72,15 +73,17 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
   const from = new Date(`${period.period_start}T00:00:00+08:00`).getTime() - 12 * 3600_000;
   const to = new Date(`${period.period_end}T23:59:59+08:00`).getTime() + 36 * 3600_000;
 
+  await ensureSeparationDates();
   const emps = await sql<{
     id: string; store_id: string; rest_days: number[]; rate_type: "hourly" | "daily"; rate: string;
     hours_per_day: string; minimum_wage_earner: boolean; start_time: string | null; end_time: string | null;
-    break_minutes: number | null; grace_minutes: number; min_overtime_minutes: number; shift_name: string | null;
+    break_minutes: number | null; grace_minutes: number; min_overtime_minutes: number; shift_name: string | null; separated_on: string | null;
   }[]>`
-    select e.id, e.store_id, e.rest_days, e.rate_type, e.rate::text, e.hours_per_day::text, e.minimum_wage_earner, s.name as shift_name,
+    select e.id, case when e.active then null else e.separated_on::text end as separated_on, e.store_id, e.rest_days, e.rate_type, e.rate::text, e.hours_per_day::text, e.minimum_wage_earner, s.name as shift_name,
            s.start_time::text, s.end_time::text, s.break_minutes, st.grace_minutes, st.min_overtime_minutes
     from employees e join stores st on st.id = e.store_id left join shifts s on s.id = e.shift_id
-    where e.active`;
+    -- Separated employees stay only in the cutoff that contains their separation date (and earlier ones).
+    where e.active or e.separated_on >= ${period.period_start}::date`;
   const ids = emps.map((e) => e.id);
   if (ids.length === 0) return { employees: 0, warnings: 0 };
 
@@ -139,7 +142,9 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
     const scheduleNotes: string[] = [];
     const holidayNotes: string[] = [];
     let holidayPay = 0;
-    for (const date of dates) {
+    // A separated employee is paid only for days up to and including the separation date.
+    const myDates = e.separated_on ? dates.filter((d) => d <= e.separated_on!) : dates;
+    for (const date of myDates) {
       const ov = myOverrides.find((o) => o.work_date === date);
       const shiftSrc = ov ?? e;
       const off = ov ? ov.start_time === null : e.rest_days.includes(dayOfWeek(date));
@@ -196,6 +201,9 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
       // A holiday still gets its holiday rate. An absent day off keeps restDay so no holiday pay is given for it.
       days.push({ result: r, dayType, restDay: off && r.status !== "present" });
     }
+    // Separated in this cutoff but no day worked in it: leave them out (nothing to pay).
+    if (e.separated_on && !days.some((d) => d.result.status === "present" || d.result.status === "incomplete")) continue;
+    if (e.separated_on) scheduleNotes.push(`Separated on ${fmtDay(e.separated_on)}: paid for days up to that date only. Not included in later cutoffs.`);
     const pay = computePayroll(
       { rateType: e.rate_type, rate: Number(e.rate), hoursPerDay: Number(e.hours_per_day), minimumWageEarner: e.minimum_wage_earner },
       days,
@@ -224,13 +232,17 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
     const [p] = await tx<{ status: string }[]>`select status from payroll_periods where id = ${periodId} for update`;
     if (!p || p.status !== "draft") throw new Error("Only draft periods can be recomputed");
     await tx`delete from payroll_items where period_id = ${periodId}`;
+    // Days after a separation date computed earlier (before the employee was separated) are no longer theirs.
+    await tx`delete from attendance_days a using employees e
+             where e.id = a.employee_id and not e.active and a.work_date > e.separated_on
+               and a.work_date between ${period.period_start}::date and ${period.period_end}::date`;
     for (let i = 0; i < dayRows.length; i += 1000) await upsertDays(tx, dayRows.slice(i, i + 1000));
     for (let i = 0; i < itemRows.length; i += 500) {
       const chunk = itemRows.slice(i, i + 500);
       await tx`insert into payroll_items ${tx(chunk as never, Object.keys(chunk[0]) as never)}`;
     }
   });
-  return { employees: emps.length, warnings };
+  return { employees: itemRows.length, warnings };
 }
 
 type Tx = TransactionSql<Record<string, never>>;

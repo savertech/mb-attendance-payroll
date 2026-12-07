@@ -389,3 +389,14 @@ button.secondary.small-btn { padding: 4px 12px; font-size: 13px; }
 .row-actions form { margin: 0; }
 #cash-advances td:last-child { white-space: nowrap; width: 1%; }
 .row-actions .device-confirm { flex-wrap: nowrap; gap: 6px; }
+
+/* Payroll → Cash advances: Edit under Per cutoff (admins) */
+button.link-btn { background: none; border: 0; padding: 0; margin-top: 2px; color: var(--accent, #2563eb); font-size: 12px; text-decoration: underline; cursor: pointer; }
+.ca-edit { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; margin-top: 6px; text-align: left; font-size: 13px; }
+.ca-edit { max-width: 240px; margin-left: auto; }
+.ca-edit label { display: flex; gap: 4px; align-items: flex-end; }
+.ca-edit input[type="number"] { width: 120px; text-align: right; }
+.ca-edit label.ca-edit-opt { flex-direction: row; align-items: flex-start; gap: 6px; color: var(--text); text-align: left; align-self: stretch; }
+.ca-edit-opt input { margin-top: 2px; }
+.ca-edit-btns { display: flex; gap: 6px; }
+.ca-once { font-size: 12px; }

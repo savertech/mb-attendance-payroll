@@ -94,7 +94,7 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
   const here = qs ? `${PAGE}?${qs}` : PAGE;
   await ensureHolidayPayTable();
   // Rows appear after a payroll compute fills attendance_days: holidays worked, and regular/double holidays not worked on a work day.
-  const rows = await sql<Row[]>`
+  const listed = await sql<Row[]>`
     select a.employee_id, a.work_date::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store,
            h.name as holiday, h.kind, a.status as att, a.time_in, a.time_out, d.status, d.amount::text,
            e.rate_type, e.rate::text as emp_rate, e.hours_per_day::text, h.rate::text as hol_rate, h.rate_kind
@@ -108,15 +108,14 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
       and not exists (select 1 from payroll_periods p where p.status <> 'draft' and a.work_date between p.period_start and p.period_end)
       and (a.status = 'present' or (a.status = 'absent' and h.kind <> 'special'))
       ${all ? sql`` : sql`and d.status is null`}
-      ${day ? sql`and a.work_date = ${day}::date` : sql``}
       ${storeId ? sql`and a.store_id = ${storeId}::uuid` : sql``}
       ${emp === "none" ? sql`and e.employment_status is null` : emp ? sql`and e.employment_status = ${emp}` : sql``}
     order by a.work_date desc, s.name, e.last_name`;
 
   const stores = await sql<{ id: string; name: string }[]>`select id::text, name from stores order by name`;
-  const days = await sql<{ d: string; name: string; kind: string }[]>`
-    select distinct on (h.holiday_date) h.holiday_date::text as d, h.name, h.kind from holidays h
-    where h.holiday_date between current_date - 60 and current_date + 45 order by h.holiday_date, h.kind`;
+  // The Holiday picker lists only holidays that have rows on this page (with the other filters applied), newest first.
+  const days = [...new Map(listed.map((x) => [x.work_date, { d: x.work_date, name: x.holiday, kind: x.kind }])).values()];
+  const rows = day ? listed.filter((x) => x.work_date === day) : listed;
 
   return (
     <>
@@ -130,7 +129,8 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
         <label>Holiday
           <select name="day" defaultValue={day}>
             <option value="">All holidays</option>
-            {days.map((h) => <option key={h.d} value={h.d}>{fmtDate(h.d)} · {h.name} ({KIND[h.kind] ?? h.kind})</option>)}
+            {day && !days.some((h) => h.d === day) && <option value={day}>{fmtDate(day)}</option>}
+            {days.map((h) => <option key={h.d} value={h.d}>{fmtDate(h.d)} · {h.name} ({KIND[h.kind] ?? h.kind}) · {listed.filter((x) => x.work_date === h.d).length}</option>)}
           </select>
         </label>
         <label>Show

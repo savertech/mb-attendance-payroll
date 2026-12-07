@@ -81,14 +81,15 @@ type Row = {
   rate_type: string; emp_rate: string; hours_per_day: string; hol_rate: string | null; rate_kind: string;
 };
 
-export default async function HolidayPay({ searchParams }: { searchParams: Promise<{ msg?: string; err?: string; show?: string; day?: string; q?: string }> }) {
-  const { msg, err, show, day: dayParam, q } = await searchParams;
+export default async function HolidayPay({ searchParams }: { searchParams: Promise<{ msg?: string; err?: string; show?: string; day?: string; q?: string; store?: string }> }) {
+  const { msg, err, show, day: dayParam, q, store: storeParam } = await searchParams;
+  const storeId = UUID.test(storeParam ?? "") ? storeParam! : "";
   const all = show === "all";
   const day = /^\d{4}-\d{2}-\d{2}$/.test(dayParam ?? "") ? dayParam! : "";
   // Searched on the server (as on Deductions) so "select all" and bulk approve only ever reach the rows on screen.
   const search = (q ?? "").trim().slice(0, 100);
   const like = `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  const qs = new URLSearchParams({ ...(all ? { show: "all" } : {}), ...(day ? { day } : {}), ...(search ? { q: search } : {}) }).toString();
+  const qs = new URLSearchParams({ ...(all ? { show: "all" } : {}), ...(day ? { day } : {}), ...(search ? { q: search } : {}), ...(storeId ? { store: storeId } : {}) }).toString();
   const here = qs ? `${PAGE}?${qs}` : PAGE;
   await ensureHolidayPayTable();
   // Rows appear after a payroll compute fills attendance_days: holidays worked, and regular/double holidays not worked on a work day.
@@ -107,11 +108,13 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
       and (a.status = 'present' or (a.status = 'absent' and h.kind <> 'special'))
       ${all ? sql`` : sql`and d.status is null`}
       ${day ? sql`and a.work_date = ${day}::date` : sql``}
+      ${storeId ? sql`and a.store_id = ${storeId}::uuid` : sql``}
       ${search ? sql`and (e.first_name ilike ${like} or e.last_name ilike ${like}
             or (e.first_name || ' ' || e.last_name) ilike ${like} or (e.last_name || ', ' || e.first_name) ilike ${like}
             or e.employee_no ilike ${like} or s.name ilike ${like})` : sql``}
     order by a.work_date desc, s.name, e.last_name`;
 
+  const stores = await sql<{ id: string; name: string }[]>`select id::text, name from stores order by name`;
   const days = await sql<{ d: string; name: string; kind: string }[]>`
     select distinct on (h.holiday_date) h.holiday_date::text as d, h.name, h.kind from holidays h
     where h.holiday_date between current_date - 60 and current_date + 45 order by h.holiday_date, h.kind`;
@@ -137,13 +140,9 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
             <option value="all">Approved and rejected too</option>
           </select>
         </label>
-        <label>Search
-          <input type="search" name="q" defaultValue={search} placeholder="Name, employee ID or store" />
-        </label>
+        {search && <input type="hidden" name="q" value={search} />}
+        {storeId && <input type="hidden" name="store" value={storeId} />}
         <button type="submit" className="secondary">Show</button>
-        {search && (
-          <Link className="link" href={`${PAGE}${day || all ? `?${new URLSearchParams({ ...(all ? { show: "all" } : {}), ...(day ? { day } : {}) })}` : ""}`}>Clear search</Link>
-        )}
       </form>
       {rows.length > 0 && (
         <BulkBar formId={FORM_ID}>
@@ -152,6 +151,24 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
           </label>
         </BulkBar>
       )}
+      {/* Search and store sit right on top of the table, as on Employees. Searched on the server so bulk actions only reach shown rows. */}
+      <form className="toolbar no-print" method="get">
+        {all && <input type="hidden" name="show" value="all" />}
+        {day && <input type="hidden" name="day" value={day} />}
+        <label>Search
+          <input type="search" name="q" defaultValue={search} placeholder="Name or employee ID" />
+        </label>
+        <label>Store
+          <select name="store" defaultValue={storeId}>
+            <option value="">All stores</option>
+            {stores.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
+          </select>
+        </label>
+        <button type="submit" className="secondary">Search</button>
+        {(search || storeId) && (
+          <Link className="link" href={`${PAGE}${day || all ? `?${new URLSearchParams({ ...(all ? { show: "all" } : {}), ...(day ? { day } : {}) })}` : ""}`}>Clear</Link>
+        )}
+      </form>
       <form id={FORM_ID} action={decide} noValidate>
         <input type="hidden" name="back" value={here} />
         <div className="table-wrap">
@@ -163,7 +180,7 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
               </tr>
             </thead>
             <tbody>
-              {rows.length === 0 && <tr><td colSpan={7} className="muted">{search ? `No employee, ID or store matches "${search}".` : all ? "No holiday pay in the last 60 days." : "Nothing waiting for approval."}</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={7} className="muted">{search || storeId ? "No employees match this search." : all ? "No holiday pay in the last 60 days." : "Nothing waiting for approval."}</td></tr>}
               {rows.map((r) => {
                 const k = `${r.employee_id}|${r.work_date}`;
                 return (

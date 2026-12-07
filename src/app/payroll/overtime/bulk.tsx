@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
 
+/** Row checkboxes on screen: rows hidden by a table search are left out, so "select all" never ticks them. */
 const boxes = (formId: string) =>
-  Array.from(document.querySelectorAll<HTMLInputElement>(`#${formId} input[name="sel"]`));
+  Array.from(document.querySelectorAll<HTMLInputElement>(`#${formId} input[name="sel"]`)).filter((x) => !x.closest("tr")?.hidden);
 
 /** Select-all checkbox for the header. Keeps itself in sync with the row checkboxes. */
 export function SelectAll({ formId }: { formId: string }) {

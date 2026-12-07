@@ -2,10 +2,11 @@
 import { useActionState, useState } from "react";
 import { saveEmployee } from "./actions";
 import { DAYS, type FormValues } from "@/lib/employee-form";
+import type { PayRate } from "@/lib/pay-rates";
 
 interface Opt { id: string; name: string }
 
-export function EmployeeForm({ initial, stores, shifts, statuses, id }: { initial: FormValues; stores: Opt[]; shifts: Opt[]; statuses: string[]; id?: string }) {
+export function EmployeeForm({ initial, stores, shifts, statuses, rates, id }: { initial: FormValues; stores: Opt[]; shifts: Opt[]; statuses: string[]; rates: PayRate[]; id?: string }) {
   const [state, action, pending] = useActionState(saveEmployee, null);
   const v = state?.values ?? initial;
   const val = (k: string) => (typeof v[k] === "string" ? (v[k] as string) : "");
@@ -72,13 +73,7 @@ export function EmployeeForm({ initial, stores, shifts, statuses, id }: { initia
       <fieldset className="card">
         <legend>Pay</legend>
         <div className="grid-form">
-          <label>Rate type *
-            <select name="rate_type" defaultValue={val("rate_type") || "daily"}>
-              <option value="daily">Daily rate</option>
-              <option value="hourly">Hourly rate</option>
-            </select>
-          </label>
-          {field("rate", "Rate (₱) *", { type: "number", min: "0.01", step: "0.01", required: true })}
+          <RateFields rates={rates} choice={val("pay_rate") || `custom-${val("rate_type") || "daily"}`} amount={val("rate")} />
           {field("hours_per_day", "Hours per day", { type: "number", min: "1", max: "24", step: "0.5" })}
           <label className="check"><input type="checkbox" name="minimum_wage_earner" defaultChecked={val("minimum_wage_earner") === "on" || val("minimum_wage_earner") === "1"} />Minimum wage earner (no withholding tax)</label>
         </div>
@@ -122,6 +117,47 @@ function StatusFields({ active: initialActive, separatedOn, hiredOn }: { active:
           <span className="small-note muted">Last day of work. They stay in the payroll cut-off that has this date and are left out of every later cut-off, Overtime and Holiday pay.</span>
         </label>
       )}
+    </>
+  );
+}
+
+const pesoAmt = (a: string) => Number(a).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/**
+ * Rate type = a rate from Settings → Rates (fills in the amount, which then follows that rate) or a custom daily/hourly
+ * amount typed by hand for this employee only.
+ */
+function RateFields({ rates, choice: initialChoice, amount: initialAmount }: { rates: PayRate[]; choice: string; amount: string }) {
+  const [choice, setChoice] = useState(initialChoice);
+  const [amount, setAmount] = useState(initialAmount);
+  const picked = rates.find((r) => r.id === choice);
+  const basis = picked ? picked.basis : choice === "custom-hourly" ? "hourly" : "daily";
+  const shown = picked ? picked.amount : amount;
+  return (
+    <>
+      <label>Rate type *
+        <select name="pay_rate" value={choice} required onChange={(e) => {
+          const r = rates.find((x) => x.id === e.target.value);
+          if (r) setAmount(r.amount); // a custom amount starts from the last rate picked
+          setChoice(e.target.value);
+        }}>
+          {rates.length > 0 && (
+            <optgroup label="Rates (Settings → Rates)">
+              {rates.map((r) => <option key={r.id} value={r.id}>{r.name} (₱{pesoAmt(r.amount)}/{r.basis === "daily" ? "day" : "hr"})</option>)}
+            </optgroup>
+          )}
+          <optgroup label="Custom amount for this employee">
+            <option value="custom-daily">Custom daily rate</option>
+            <option value="custom-hourly">Custom hourly rate</option>
+          </optgroup>
+        </select>
+      </label>
+      <input type="hidden" name="rate_type" value={basis} />
+      <label>Rate (₱/{basis === "daily" ? "day" : "hour"}) *
+        <input name="rate" type="number" min="0.01" step="0.01" required value={shown} readOnly={!!picked}
+          onChange={(e) => setAmount(e.target.value)} className={picked ? "readonly" : undefined} />
+        {picked && <span className="small-note muted">Set by the rate. Change it on Settings → Rates, or pick a custom rate.</span>}
+      </label>
     </>
   );
 }

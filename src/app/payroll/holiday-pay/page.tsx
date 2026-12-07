@@ -125,7 +125,8 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
         is computed. Recompute payroll after deciding.
       </p>
       {msg && <FlashNotice text={msg} seconds={10} kind={err ? "error" : "success"} />}
-      <form className="toolbar no-print" method="get">
+      {/* key: remount on every filter change, or the dropdowns keep their old choice after Clear (defaultValue only applies on mount). */}
+      <form key={here} className="toolbar no-print" method="get">
         <label>Holiday
           <select name="day" defaultValue={day}>
             <option value="">All holidays</option>
@@ -153,8 +154,8 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
           </select>
         </label>
         <button type="submit" className="secondary">Show</button>
-        {(storeId || emp) && (
-          <Link className="link" href={`${PAGE}${day || all ? `?${new URLSearchParams({ ...(all ? { show: "all" } : {}), ...(day ? { day } : {}) })}` : ""}`}>Clear</Link>
+        {(day || storeId || emp) && (
+          <Link className="link" href={all ? `${PAGE}?show=all` : PAGE}>Clear</Link>
         )}
       </form>
       {rows.length > 0 && (
@@ -165,7 +166,7 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
         </BulkBar>
       )}
       {/* Live search like the payroll period page; rows it hides are unticked so bulk actions never reach them. */}
-      {rows.length > 0 && <TableSearch tableId="holiday-table" placeholder="Search employee name or ID" />}
+      {rows.length > 0 && <TableSearch key={here} tableId="holiday-table" placeholder="Search employee name or ID" />}
       <form id={FORM_ID} action={decide} noValidate>
         <input type="hidden" name="back" value={here} />
         <div className="table-wrap">

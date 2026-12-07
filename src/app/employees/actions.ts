@@ -5,6 +5,7 @@ import { sql } from "@/lib/db";
 import { currentAccount } from "@/lib/accounts";
 import { formValues, parseEmployee, type FormValues } from "@/lib/employee-form";
 import { ensureEmploymentStatusColumn, loadEmploymentStatuses } from "@/lib/employment-status";
+import { CUSTOM_CHOICES, ensurePayRates } from "@/lib/pay-rates";
 
 export interface SaveState {
   error: string;
@@ -16,9 +17,25 @@ export async function saveEmployee(prev: SaveState | null, fd: FormData): Promis
   const values = formValues(fd);
   const fail = (error: string): SaveState => ({ error, values, n: (prev?.n ?? 0) + 1 });
   if (!(await currentAccount())) return fail("Your session expired. Sign in again.");
+  // Rate type: a rate from Settings → Rates sets the basis and amount (taken from the database, not the form);
+  // a custom choice keeps the amount typed in.
+  await ensurePayRates();
+  const choice = typeof values.pay_rate === "string" ? values.pay_rate : "";
+  let pay_rate_id: string | null = null;
+  if (/^[0-9a-f-]{36}$/i.test(choice)) {
+    const [r] = await sql<{ basis: string; amount: string }[]>`select basis, amount::text from pay_rates where id = ${choice}`;
+    if (!r) return fail("That rate was deleted. Choose another rate type.");
+    pay_rate_id = choice;
+    values.rate_type = r.basis;
+    values.rate = r.amount;
+  } else if (choice in CUSTOM_CHOICES) {
+    values.rate_type = CUSTOM_CHOICES[choice as keyof typeof CUSTOM_CHOICES];
+  } else if (choice) {
+    return fail("Choose a rate type.");
+  }
   const parsed = parseEmployee(values);
   if ("error" in parsed) return fail(parsed.error);
-  const e = parsed.data;
+  const e = { ...parsed.data, pay_rate_id };
   await ensureEmploymentStatusColumn();
   if (e.employment_status && !(await loadEmploymentStatuses()).includes(e.employment_status)) return fail("Choose an employment status from the list.");
   const id = typeof values.id === "string" && /^[0-9a-f-]{36}$/i.test(values.id) ? values.id : null;

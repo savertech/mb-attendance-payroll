@@ -11,7 +11,7 @@ import { addDeduction, removeDeduction, updateDeduction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-type Search = { cutoff?: string; store?: string; msg?: string; err?: string };
+type Search = { cutoff?: string; store?: string; q?: string; type?: string; msg?: string; err?: string };
 
 interface Row {
   id: string; employee: string; employee_no: string; store: string; type: string; type_id: string; amount: string;
@@ -27,6 +27,9 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
   const all = q.cutoff === "all";
   const view = all ? null : cutoffByStart(q.cutoff ?? "", rules, opened) ?? current;
   const storeId = q.store && /^[0-9a-f-]{36}$/i.test(q.store) ? q.store : "";
+  const typeId = q.type && /^[0-9a-f-]{36}$/i.test(q.type) ? q.type : "";
+  const search = (q.q ?? "").trim().slice(0, 100);
+  const like = `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const options = withPayrolls(cutoffOptions(today, 2, 3, rules), opened);
   if (view && !options.some((o) => o.start === view.start)) options.push(view);
   options.sort((a, b) => a.start.localeCompare(b.start));
@@ -51,13 +54,22 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
       left join payroll_periods p on p.period_start = d.cutoff_start and not d.recurring
       where true
         ${storeId ? sql`and e.store_id = ${storeId}` : sql``}
+        ${typeId ? sql`and d.deduction_type_id = ${typeId}` : sql``}
+        ${search ? sql`and (e.first_name ilike ${like} or e.last_name ilike ${like}
+              or (e.first_name || ' ' || e.last_name) ilike ${like} or (e.last_name || ', ' || e.first_name) ilike ${like}
+              or e.employee_no ilike ${like} or s.name ilike ${like})` : sql``}
         ${view ? sql`and d.active and (
               (not d.recurring and d.cutoff_start = ${view.start}::date)
               or (d.recurring and (d.cutoff_start is null or d.cutoff_start <= ${view.start}::date)))` : sql``}
       order by d.active desc, d.cutoff_start desc nulls last, s.name, e.last_name, d.created_at`,
   ]);
   const total = rows.filter((r) => r.active).reduce((a, r) => a + Number(r.amount), 0);
-  const backUrl = `/payroll/deductions?cutoff=${view ? view.start : "all"}${storeId ? `&store=${storeId}` : ""}`;
+  const backParams = new URLSearchParams({ cutoff: view ? view.start : "all" });
+  if (storeId) backParams.set("store", storeId);
+  if (search) backParams.set("q", search);
+  if (typeId) backParams.set("type", typeId);
+  const backUrl = `/payroll/deductions?${backParams}`;
+  const filtered = !!(storeId || search || typeId);
   const defaultApplies = view && view.start >= current.start ? view.start : current.start;
 
   return (
@@ -97,6 +109,9 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
       </section>
 
       <form className="toolbar" method="get">
+        <label>Search
+          <input type="search" name="q" defaultValue={search} placeholder="Name, employee ID or store" />
+        </label>
         <label>Show
           <select name="cutoff" defaultValue={view ? view.start : "all"}>
             {options.map((o) => <option key={o.start} value={o.start}>{cutoffLabel(o)}</option>)}
@@ -109,7 +124,16 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
             {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
+        <label>Deduction type
+          <select name="type" defaultValue={typeId}>
+            <option value="">All types</option>
+            {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </label>
         <button type="submit" className="secondary">Show</button>
+        {(search || typeId) && (
+          <Link className="link" href={`/payroll/deductions?cutoff=${view ? view.start : "all"}${storeId ? `&store=${storeId}` : ""}`}>Clear search</Link>
+        )}
       </form>
 
       <div className="table-wrap">
@@ -119,7 +143,7 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
           </thead>
           <tbody>
             {rows.length === 0 && (
-              <tr><td colSpan={7} className="muted">{view ? `No deductions for ${cutoffLabel(view)}.` : "No deductions yet."}</td></tr>
+              <tr><td colSpan={7} className="muted">{filtered ? "No deductions match these filters." : view ? `No deductions for ${cutoffLabel(view)}.` : "No deductions yet."}</td></tr>
             )}
             {rows.map((r) => {
               const p = r.cutoff_start ? cutoffByStart(r.cutoff_start, rules, opened) : null;
@@ -178,7 +202,7 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
             })}
           </tbody>
           {rows.some((r) => r.active) && (
-            <tfoot><tr><td colSpan={5}>Total{view ? ` for ${cutoffLabel(view)}` : " (active)"}</td><td className="num">{peso(total)}</td><td></td></tr></tfoot>
+            <tfoot><tr><td colSpan={5}>Total{view ? ` for ${cutoffLabel(view)}` : " (active)"}{filtered ? " (filtered)" : ""}</td><td className="num">{peso(total)}</td><td></td></tr></tfoot>
           )}
         </table>
       </div>

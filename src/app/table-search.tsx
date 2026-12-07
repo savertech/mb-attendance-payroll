@@ -12,6 +12,11 @@ export function TableSearch({ tableId, placeholder }: { tableId: string; placeho
       const hit = words.every((w) => (r.dataset.search ?? "").includes(w));
       r.hidden = !hit;
       if (hit) n++;
+      // A hidden row must not stay ticked, or a bulk action would reach rows that are not on screen.
+      else r.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked').forEach((c) => {
+        c.checked = false;
+        c.dispatchEvent(new Event("change", { bubbles: true }));
+      });
     });
     setShown(words.length ? n : null);
   };

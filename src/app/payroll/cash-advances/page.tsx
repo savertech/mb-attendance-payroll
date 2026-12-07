@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FilterForm } from "../../filter-form";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
@@ -174,13 +175,13 @@ export default async function CashAdvances({ searchParams }: { searchParams: Pro
           <div><button type="submit">Add cash advance</button></div>
         </form>
       </section>
-      <form className="toolbar no-print" method="get">
+      <FilterForm className="toolbar no-print">
         <label>From<input type="date" name="from" defaultValue={from} /></label>
         <label>To<input type="date" name="to" defaultValue={to} /></label>
         <button type="submit" className="secondary">Filter</button>
         {(from || to) && <Link className="button-secondary" href="/payroll/cash-advances">Show all</Link>}
         {(from || to) && <span className="muted">{rows.length} cash advance{rows.length === 1 ? "" : "s"} granted {from && to ? `${from} to ${to}` : from ? `from ${from}` : `up to ${to}`}</span>}
-      </form>
+      </FilterForm>
       {rows.length > 0 && <TableSearch tableId="cash-advances" placeholder="Search employee name, ID or store" />}
       <div className="table-wrap">
         <table id="cash-advances">

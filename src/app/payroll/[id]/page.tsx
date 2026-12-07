@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FilterForm } from "../../filter-form";
 import { TableSearch } from "../../table-search";
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -98,13 +99,13 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
         {period.status === "finalized" && isAdmin && (
           <form action={reopen}><input type="hidden" name="id" value={id} /><SubmitButton className="secondary" pending="Reopening…">Reopen for changes</SubmitButton></form>
         )}
-        <form className="inline">
+        <FilterForm className="inline">
           <select name="store" defaultValue={store ?? ""}>
             <option value="">All stores</option>
             {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
           <button type="submit" className="secondary">Filter</button>
-        </form>
+        </FilterForm>
       </div>
 
       {items.length > 0 && (

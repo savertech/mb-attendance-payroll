@@ -2,11 +2,22 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { fmtTime } from "../../format";
+import Link from "next/link";
 import { BulkBar, SelectAll } from "./bulk";
+import { FilterForm } from "../../filter-form";
+import { TableSearch } from "../../table-search";
+import { loadEmploymentStatuses } from "@/lib/employment-status";
 
 export const dynamic = "force-dynamic";
 
 const FORM_ID = "ot-form";
+const PAGE = "/payroll/overtime";
+/** Back to the page with the filters the user had, so a decision does not reset them. */
+const backTo = (fd: FormData, msg?: string) => {
+  const b = String(fd.get("back") ?? "");
+  const base = b === PAGE || b.startsWith(`${PAGE}?`) ? b : PAGE;
+  return msg ? `${base}${base.includes("?") ? "&" : "?"}msg=${encodeURIComponent(msg)}` : base;
+};
 const keyOf = (employeeId: string, date: string) => `${employeeId}|${date}`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -28,14 +39,14 @@ async function decide(formData: FormData) {
     decision = String(formData.get("bulk") ?? "");
     keys = formData.getAll("sel").map(String);
   }
-  if (decision !== "approve" && decision !== "reject") redirect("/payroll/overtime");
+  if (decision !== "approve" && decision !== "reject") redirect(backTo(formData));
   const items = [...new Set(keys)]
     .map((k) => {
       const [employeeId, date] = k.split("|");
       return { k, employeeId, date };
     })
     .filter((x) => UUID.test(x.employeeId ?? "") && /^\d{4}-\d{2}-\d{2}$/.test(x.date ?? ""));
-  if (items.length === 0) redirect("/payroll/overtime?msg=" + encodeURIComponent("Nothing selected."));
+  if (items.length === 0) redirect(backTo(formData, "Nothing selected."));
 
   const approve = decision === "approve";
   let done = 0;
@@ -54,27 +65,55 @@ async function decide(formData: FormData) {
   });
   revalidatePath("/payroll/overtime");
   const verb = approve ? "Approved" : "Rejected";
-  redirect("/payroll/overtime?msg=" + encodeURIComponent(`${verb} ${done} overtime ${done === 1 ? "entry" : "entries"}. Recompute payroll to apply.`));
+  redirect(backTo(formData, `${verb} ${done} overtime ${done === 1 ? "entry" : "entries"}. Recompute payroll to apply.`));
 }
 
-export default async function Overtime({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
-  const { msg } = await searchParams;
+export default async function Overtime({ searchParams }: { searchParams: Promise<{ msg?: string; store?: string; emp?: string }> }) {
+  const { msg, store: storeParam, emp: empParam } = await searchParams;
+  const storeId = UUID.test(storeParam ?? "") ? storeParam! : "";
+  const statuses = await loadEmploymentStatuses();
+  const emp = empParam === "none" || statuses.includes(empParam ?? "") ? empParam! : "";
+  const qs = new URLSearchParams({ ...(storeId ? { store: storeId } : {}), ...(emp ? { emp } : {}) }).toString();
+  const here = qs ? `${PAGE}?${qs}` : PAGE;
+  const stores = await sql<{ id: string; name: string }[]>`select id::text, name from stores order by name`;
   // OT shows up here after a payroll compute fills attendance_days (claimable = time past shift end).
-  const rows = await sql<{ employee_id: string; work_date: string; name: string; store: string; time_out: Date | null; claimable: number; status: string | null; approved: number | null }[]>`
-    select a.employee_id, a.work_date::text, e.first_name || ' ' || e.last_name as name, s.name as store, a.time_out,
+  const rows = await sql<{ employee_id: string; work_date: string; name: string; employee_no: string; store: string; time_out: Date | null; claimable: number; status: string | null; approved: number | null }[]>`
+    select a.employee_id, a.work_date::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, a.time_out,
            a.overtime_claimable_minutes as claimable, r.status, r.minutes as approved
     from attendance_days a join employees e on e.id = a.employee_id join stores s on s.id = a.store_id
     left join overtime_requests r on r.employee_id = a.employee_id and r.work_date = a.work_date
     where a.overtime_claimable_minutes > 0 and a.work_date >= current_date - 45
+      ${storeId ? sql`and a.store_id = ${storeId}::uuid` : sql``}
+      ${emp === "none" ? sql`and e.employment_status is null` : emp ? sql`and e.employment_status = ${emp}` : sql``}
     order by (r.status is null) desc, a.work_date desc, s.name`;
   return (
     <>
       <p className="muted">Overtime approvals: only approved minutes are paid. Recompute payroll after deciding.</p>
       {msg && <p className="notice">{msg}</p>}
+      <FilterForm className="toolbar no-print">
+        <label>Store
+          <select name="store" defaultValue={storeId}>
+            <option value="">All stores</option>
+            {stores.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
+          </select>
+        </label>
+        <label>Employment
+          <select name="emp" defaultValue={emp}>
+            <option value="">All</option>
+            {statuses.map((x) => <option key={x} value={x}>{x}</option>)}
+            <option value="none">Not set</option>
+          </select>
+        </label>
+        <button type="submit" className="secondary">Show</button>
+        {(storeId || emp) && <Link className="link" href={PAGE}>Clear</Link>}
+      </FilterForm>
       {rows.length > 0 && <BulkBar formId={FORM_ID} />}
+      {/* Live search; rows it hides are unticked and skipped by Select all, so bulk actions only reach rows on screen. */}
+      {rows.length > 0 && <TableSearch key={here} tableId="ot-table" placeholder="Search employee name or ID" />}
       <form id={FORM_ID} action={decide} noValidate>
+        <input type="hidden" name="back" value={here} />
         <div className="table-wrap">
-          <table className="ot-table">
+          <table className="ot-table" id="ot-table">
             <thead>
               <tr>
                 <th className="check">{rows.length > 0 && <SelectAll formId={FORM_ID} />}</th>
@@ -82,15 +121,15 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
               </tr>
             </thead>
             <tbody>
-              {rows.length === 0 && <tr><td colSpan={7} className="muted">No overtime to review.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={7} className="muted">{storeId || emp ? "No overtime matches these filters." : "No overtime to review."}</td></tr>}
               {rows.map((r) => {
                 const k = keyOf(r.employee_id, r.work_date);
                 return (
-                  <tr key={k}>
+                  <tr key={k} data-search={`${r.name} ${r.employee_no}`.toLowerCase()}>
                     <td className="check">
                       <input type="checkbox" name="sel" value={k} aria-label={`Select ${r.name} ${r.work_date}`} />
                     </td>
-                    <td>{r.work_date}</td><td>{r.name}</td><td>{r.store}</td><td>{fmtTime(r.time_out)}</td>
+                    <td>{r.work_date}</td><td>{r.name} <span className="muted">{r.employee_no}</span></td><td>{r.store}</td><td>{fmtTime(r.time_out)}</td>
                     <td className="num">{r.claimable} min</td>
                     <td>
                       <span className="inline">

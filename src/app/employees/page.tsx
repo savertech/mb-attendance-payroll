@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FilterForm } from "../filter-form";
 import { sql } from "@/lib/db";
 import { peso } from "../format";
 import { currentAccount } from "@/lib/accounts";
@@ -38,7 +39,7 @@ export default async function Employees({ searchParams }: { searchParams: Promis
         <Link href="/employees/new" className="button">Add employee</Link>
       </div>
       {msg && <FlashNotice text={msg} kind={err ? "error" : "success"} seconds={err ? 15 : 10} />}
-      <form className="toolbar">
+      <FilterForm className="toolbar">
         <label>Search<input name="q" defaultValue={q} placeholder="Name, employee no., device ID, position" /></label>
         <label>Store
           <select name="store" defaultValue={store}>
@@ -59,7 +60,7 @@ export default async function Employees({ searchParams }: { searchParams: Promis
           </select>
         </label>
         <button type="submit" className="secondary">Filter</button>
-      </form>
+      </FilterForm>
       <form action={setEmploymentStatus} id="bulk-emp">
       <input type="hidden" name="back" value={back} />
       {canEdit && rows.length > 0 && (

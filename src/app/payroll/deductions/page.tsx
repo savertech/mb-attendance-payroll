@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FilterForm } from "../../filter-form";
 import { DeleteDeduction } from "./delete-button";
 import { EmployeePicker } from "./employee-picker";
 import { ensureEmploymentStatusColumn } from "@/lib/employment-status";
@@ -108,7 +109,7 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
         </form>
       </section>
 
-      <form className="toolbar" method="get">
+      <FilterForm className="toolbar">
         <label>Search
           <input type="search" name="q" defaultValue={search} placeholder="Name, employee ID or store" />
         </label>
@@ -131,10 +132,10 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
           </select>
         </label>
         <button type="submit" className="secondary">Show</button>
-        {(search || typeId) && (
-          <Link className="link" href={`/payroll/deductions?cutoff=${view ? view.start : "all"}${storeId ? `&store=${storeId}` : ""}`}>Clear search</Link>
+        {filtered && (
+          <Link className="link" href={`/payroll/deductions?cutoff=${view ? view.start : "all"}`}>Clear</Link>
         )}
-      </form>
+      </FilterForm>
 
       <div className="table-wrap">
         <table className="deductions">

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FilterForm } from "../filter-form";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { ensureHolidayPayTable } from "@/lib/holiday-pay";
@@ -137,11 +138,11 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
       {sp.msg && <p className="notice no-print">{sp.msg}</p>}
       {sp.error && <p className="notice error no-print">{sp.error}</p>}
       <div className="toolbar no-print">
-        <form className="inline">
+        <FilterForm className="inline">
           <select name="store" defaultValue={store.id} aria-label="Store">{stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
           <input type="hidden" name="week" value={monday} />
           <button type="submit" className="secondary">Show</button>
-        </form>
+        </FilterForm>
         <Link className="button-secondary" href={q(addDays(monday, -7))}>← Previous week</Link>
         <b>{fmt(dates[0])} – {fmt(dates[6])}</b>
         <Link className="button-secondary" href={q(addDays(monday, 7))}>Next week →</Link>

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FilterForm } from "../../filter-form";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
@@ -148,10 +149,10 @@ export default async function HolidaySettings({ searchParams }: { searchParams: 
       <section className="card stack">
         <div className="head">
           <h2>Holidays</h2>
-          <form className="inline" method="get">
+          <FilterForm className="inline">
             <select name="year" defaultValue={String(year)} aria-label="Year">{yearList.map((y) => <option key={y} value={y}>{y}</option>)}</select>
             <button type="submit" className="secondary">Show</button>
-          </form>
+          </FilterForm>
         </div>
         <p className="muted">
           The rate is only a suggestion: it fills in the amount box on <Link className="link" href="/payroll/holiday-pay">Payroll → Holiday pay</Link>,

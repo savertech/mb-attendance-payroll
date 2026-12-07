@@ -13,6 +13,9 @@ import { DeleteAdvance } from "./delete-button";
 import { AmountFields } from "./amount-fields";
 import { EditInstallment } from "./edit-installment";
 import { ensureCashAdvanceOverride } from "@/lib/cash-advance-override";
+import { loadCutoffRules } from "@/lib/cutoff-settings";
+import { cutoffFor, cutoffLabel } from "@/lib/deductions";
+import { runPayroll } from "@/lib/payroll-run";
 
 const PAGE = "/payroll/cash-advances";
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -80,9 +83,9 @@ async function remove(formData: FormData) {
 }
 
 /**
- * Change the Per cutoff amount of an active cash advance (admins only). "once": a one-time amount for the next
- * finalized cutoff, after which the regular amount applies again. "all": the regular amount from now on.
- * Installments already deducted in finalized payroll are not touched; draft payrolls pick it up on Recompute.
+ * Change the Per cutoff amount of an active cash advance (admins only). "once": a one-time amount for the current
+ * cutoff (by Settings cut-off rules), after which the regular amount applies again. "all": the regular amount from now on.
+ * Finalized payroll is not touched; a draft payroll for the current cutoff is recomputed so it shows the new amount.
  */
 async function editInstallment(formData: FormData) {
   "use server";
@@ -100,16 +103,31 @@ async function editInstallment(formData: FormData) {
   if (c.status !== "active") back(`Not changed: ${c.name}'s cash advance is ${c.status}.`, true);
   if (!(value > 0)) back("Not changed: enter a per cutoff amount greater than zero.", true);
   if (value > Number(c.balance)) back(`Not changed: ${peso(value)} is more than ${c.name}'s remaining balance of ${peso(Number(c.balance))}.`, true);
+  const current = cutoffFor(manilaDate(new Date()), await loadCutoffRules());
+  const label = cutoffLabel(current);
+  // Payroll periods for the current cutoff: a finalized one is locked; draft ones get recomputed below.
+  const periods = await sql<{ id: string; status: string }[]>`
+    select id, status from payroll_periods where period_start <= ${current.start}::date and period_end >= ${current.start}::date`;
+  if (scope === "once" && periods.some((p) => p.status === "finalized")) {
+    back(`Not changed: the ${label} payroll is already finalized. Reopen it first, then edit again.`, true);
+  }
   if (scope === "all") {
-    await sql`update cash_advances set installment = ${value}, next_installment = null where id = ${id}`;
+    await sql`update cash_advances set installment = ${value}, next_installment = null, next_installment_cutoff = null where id = ${id}`;
   } else {
     // Same as the regular amount means no one-time change.
-    await sql`update cash_advances set next_installment = ${value === Number(c.installment) ? null : value} where id = ${id}`;
+    const same = value === Number(c.installment);
+    await sql`update cash_advances set next_installment = ${same ? null : value}, next_installment_cutoff = ${same ? null : current.start}::date where id = ${id}`;
+  }
+  let recomputed = 0, failed = false;
+  for (const p of periods.filter((x) => x.status === "draft")) {
+    try { await runPayroll(p.id); recomputed++; } catch { failed = true; }
   }
   revalidatePath(PAGE);
+  revalidatePath("/payroll", "layout");
+  const after = failed ? ` Recompute the ${label} payroll to use it.` : recomputed ? ` The ${label} draft payroll was recomputed.` : "";
   back(scope === "all"
-    ? `${c.name}'s per cutoff is now ${peso(value)} for this and all succeeding cutoffs. Recompute any draft payroll to use it.`
-    : `${c.name}'s next cutoff will deduct ${peso(value)}, then back to ${peso(Number(c.installment))}. Recompute any draft payroll to use it.`);
+    ? `${c.name}'s per cutoff is now ${peso(value)} for this and all succeeding cutoffs.${after}`
+    : `${c.name}'s ${label} cutoff will deduct ${peso(value)}, then back to ${peso(Number(c.installment))}.${after}`);
 }
 
 async function cancel(formData: FormData) {
@@ -125,14 +143,19 @@ export default async function CashAdvances({ searchParams }: { searchParams: Pro
   const isDay = (v?: string) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? "") && !Number.isNaN(Date.parse(v!));
   let from = isDay(q.from) ? q.from! : "", to = isDay(q.to) ? q.to! : "";
   if (from && to && to < from) [from, to] = [to, from];
-  await Promise.all([ensureEmploymentStatusColumn(), ensureCashAdvanceOverride()]);
+  const [, , rules] = await Promise.all([ensureEmploymentStatusColumn(), ensureCashAdvanceOverride(), loadCutoffRules()]);
+  const current = cutoffFor(manilaDate(new Date()), rules);
+  const currentLabel = cutoffLabel(current);
+  // A one-time amount shows until its cutoff has passed (finalizing that payroll clears it).
+  const oneTimeFor = (r: { next_installment: string | null; next_installment_cutoff: string | null }) =>
+    r.next_installment == null ? null : r.next_installment_cutoff == null ? "next cutoff" : r.next_installment_cutoff >= current.start ? cutoffLabel(cutoffFor(r.next_installment_cutoff, rules)) : null;
   const emps = await sql<{ id: string; label: string; store_id: string; store: string; position: string | null; rate_type: string; employment_status: string | null }[]>`
     select e.id, e.last_name || ', ' || e.first_name || ' · ' || e.employee_no || ' (' || s.name || ')' as label,
            e.store_id, s.name as store, nullif(trim(e.position), '') as position, e.rate_type, e.employment_status
     from employees e join stores s on s.id = e.store_id where e.active order by e.last_name, e.first_name`;
-  const rows = await sql<{ id: string; name: string; employee_no: string; store: string; granted_on: string; amount: string; installment: string; next_installment: string | null; balance: string; status: string; note: string | null }[]>`
+  const rows = await sql<{ id: string; name: string; employee_no: string; store: string; granted_on: string; amount: string; installment: string; next_installment: string | null; next_installment_cutoff: string | null; balance: string; status: string; note: string | null }[]>`
     select c.id, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, c.granted_on::text, c.amount::text,
-           c.installment::text, c.next_installment::text, c.balance::text, c.status, c.note
+           c.installment::text, c.next_installment::text, c.next_installment_cutoff::text, c.balance::text, c.status, c.note
     from cash_advances c join employees e on e.id = c.employee_id join stores s on s.id = e.store_id
     where true ${from ? sql`and c.granted_on >= ${from}::date` : sql``} ${to ? sql`and c.granted_on <= ${to}::date` : sql``}
     order by (c.status = 'active') desc, c.granted_on desc`;
@@ -168,11 +191,14 @@ export default async function CashAdvances({ searchParams }: { searchParams: Pro
               <tr key={r.id} data-search={`${r.name} ${r.employee_no} ${r.store}`.toLowerCase()}>
                 <td>{r.name} <span className="muted">{r.employee_no}</span>{r.note && <div className="muted">{r.note}</div>}</td><td>{r.store}</td><td>{r.granted_on}</td>
                 <td className="num">{peso(Number(r.amount))}</td><td className="num">
-                  {r.next_installment != null && r.status === "active"
-                    ? <>{peso(Number(r.next_installment))}<div className="muted ca-once">next cutoff only, then {peso(Number(r.installment))}</div></>
-                    : peso(Number(r.installment))}
+                  {(() => {
+                    const once = r.status === "active" ? oneTimeFor(r) : null;
+                    return once
+                      ? <>{peso(Number(r.next_installment))}<div className="muted ca-once">{once} only, then {peso(Number(r.installment))}</div></>
+                      : peso(Number(r.installment));
+                  })()}
                   {isAdmin && r.status === "active" && (
-                    <div><EditInstallment action={editInstallment} id={r.id} current={Number(r.next_installment ?? r.installment)} regular={Number(r.installment)} label={`${r.name}'s ${peso(Number(r.amount))} cash advance`} /></div>
+                    <div><EditInstallment action={editInstallment} id={r.id} current={Number(oneTimeFor(r) ? r.next_installment : r.installment)} regular={Number(r.installment)} cutoff={currentLabel} label={`${r.name}'s ${peso(Number(r.amount))} cash advance`} /></div>
                   )}
                 </td>
                 <td className="num"><b>{peso(Number(r.balance))}</b></td>

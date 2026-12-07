@@ -1,4 +1,5 @@
 // Builds attendance and payroll for one period from the database.
+import { ensureCashAdvanceOverride, installmentFor } from "./cash-advance-override";
 import type { TransactionSql } from "postgres";
 import { sql } from "./db";
 import { computeDay, manilaDate, matchShift, type Shift } from "./attendance";
@@ -97,9 +98,9 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
     sql<{ holiday_date: string; name: string; kind: DayType; store_id: string | null }[]>`
       select holiday_date::text, name, kind, store_id from holidays
       where holiday_date between ${period.period_start} and ${period.period_end}`,
-    sql<{ id: string; employee_id: string; balance: string; installment: string }[]>`
-      select id, employee_id, balance::text, installment::text from cash_advances
-      where status = 'active' and balance > 0 order by granted_on`,
+    ensureCashAdvanceOverride().then(() => sql<{ id: string; employee_id: string; balance: string; installment: string; next_installment: string | null }[]>`
+      select id, employee_id, balance::text, installment::text, next_installment::text from cash_advances
+      where status = 'active' and balance > 0 order by granted_on`),
     otherDeductionsFor(period, { stoppedAfterwards: period.status !== "draft" }),
     loadActiveShifts(),
     loadAutoMatchShift(),
@@ -199,7 +200,7 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
       { rateType: e.rate_type, rate: Number(e.rate), hoursPerDay: Number(e.hours_per_day), minimumWageEarner: e.minimum_wage_earner },
       days,
       { contributionSchedule: "split", cutoff: period.cutoff, holidayPayAmount: holidayPay },
-      (advancesBy.get(e.id) ?? []).map((a) => ({ id: a.id, balance: Number(a.balance), installment: Number(a.installment) })),
+      (advancesBy.get(e.id) ?? []).map((a) => ({ id: a.id, balance: Number(a.balance), installment: installmentFor(a) })),
       (deductionsBy.get(e.id) ?? []).map((d) => ({ label: d.name, amount: Number(d.amount), ...(d.remarks ? { remarks: d.remarks } : {}) })),
     );
     warnings += pay.warnings.length;
@@ -248,6 +249,7 @@ async function upsertDays(tx: Tx, rows: Record<string, unknown>[]) {
 
 /** Lock a period and apply cash advance installments to balances. */
 export async function finalizePayroll(periodId: string) {
+  await ensureCashAdvanceOverride();
   await sql.begin(async (tx) => {
     const [p] = await tx<{ status: string }[]>`select status from payroll_periods where id = ${periodId} for update`;
     if (!p || p.status !== "draft") throw new Error("Only draft periods can be finalized");
@@ -255,8 +257,12 @@ export async function finalizePayroll(periodId: string) {
       select id, details from payroll_items where period_id = ${periodId}`;
     for (const it of items) {
       for (const ca of it.details.cashAdvances ?? []) {
-        await tx`insert into cash_advance_payments (cash_advance_id, payroll_item_id, amount) values (${ca.id}, ${it.id}, ${ca.amount})`;
-        await tx`update cash_advances set balance = greatest(0, balance - ${ca.amount}),
+        // A one-time Per cutoff amount is used up by this cutoff: clear it (kept on the payment so Reopen can put it back).
+        const [cur] = await tx<{ next_installment: string | null }[]>`select next_installment::text from cash_advances where id = ${ca.id} for update`;
+        const oneTime = cur?.next_installment ?? null;
+        await tx`insert into cash_advance_payments (cash_advance_id, payroll_item_id, amount, one_time_installment)
+                 values (${ca.id}, ${it.id}, ${ca.amount}, ${oneTime}::numeric)`;
+        await tx`update cash_advances set balance = greatest(0, balance - ${ca.amount}), next_installment = null,
                    status = case when balance - ${ca.amount} <= 0 then 'paid' else status end where id = ${ca.id}`;
       }
     }
@@ -269,14 +275,17 @@ export async function finalizePayroll(periodId: string) {
  * finalizing applied, and sets the period back to draft. Recompute and finalize again afterwards.
  */
 export async function reopenPayroll(periodId: string) {
+  await ensureCashAdvanceOverride();
   await sql.begin(async (tx) => {
     const [p] = await tx<{ status: string }[]>`select status from payroll_periods where id = ${periodId} for update`;
     if (!p || p.status !== "finalized") throw new Error("Only finalized periods can be reopened");
-    const pays = await tx<{ cash_advance_id: string; amount: string }[]>`
-      select c.cash_advance_id, c.amount::text from cash_advance_payments c
+    const pays = await tx<{ cash_advance_id: string; amount: string; one_time_installment: string | null }[]>`
+      select c.cash_advance_id, c.amount::text, c.one_time_installment::text from cash_advance_payments c
       join payroll_items i on i.id = c.payroll_item_id where i.period_id = ${periodId}`;
     for (const c of pays) {
+      // Put back a one-time Per cutoff amount this cutoff used, unless a newer one was set since.
       await tx`update cash_advances set balance = balance + ${c.amount}::numeric,
+                 next_installment = coalesce(next_installment, ${c.one_time_installment}::numeric),
                  status = case when status = 'paid' then 'active' else status end where id = ${c.cash_advance_id}`;
     }
     await tx`delete from cash_advance_payments c using payroll_items i where i.id = c.payroll_item_id and i.period_id = ${periodId}`;

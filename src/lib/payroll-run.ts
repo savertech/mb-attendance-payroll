@@ -1,5 +1,5 @@
 // Builds attendance and payroll for one period from the database.
-import { ensureCashAdvanceOverride, installmentFor } from "./cash-advance-override";
+import { ensureCashAdvanceOverride, installmentFor, oneTimeApplies } from "./cash-advance-override";
 import type { TransactionSql } from "postgres";
 import { sql } from "./db";
 import { computeDay, manilaDate, matchShift, type Shift } from "./attendance";
@@ -98,8 +98,8 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
     sql<{ holiday_date: string; name: string; kind: DayType; store_id: string | null }[]>`
       select holiday_date::text, name, kind, store_id from holidays
       where holiday_date between ${period.period_start} and ${period.period_end}`,
-    ensureCashAdvanceOverride().then(() => sql<{ id: string; employee_id: string; balance: string; installment: string; next_installment: string | null }[]>`
-      select id, employee_id, balance::text, installment::text, next_installment::text from cash_advances
+    ensureCashAdvanceOverride().then(() => sql<{ id: string; employee_id: string; balance: string; installment: string; next_installment: string | null; next_installment_cutoff: string | null }[]>`
+      select id, employee_id, balance::text, installment::text, next_installment::text, next_installment_cutoff::text from cash_advances
       where status = 'active' and balance > 0 order by granted_on`),
     otherDeductionsFor(period, { stoppedAfterwards: period.status !== "draft" }),
     loadActiveShifts(),
@@ -200,7 +200,7 @@ export async function runPayroll(periodId: string): Promise<{ employees: number;
       { rateType: e.rate_type, rate: Number(e.rate), hoursPerDay: Number(e.hours_per_day), minimumWageEarner: e.minimum_wage_earner },
       days,
       { contributionSchedule: "split", cutoff: period.cutoff, holidayPayAmount: holidayPay },
-      (advancesBy.get(e.id) ?? []).map((a) => ({ id: a.id, balance: Number(a.balance), installment: installmentFor(a) })),
+      (advancesBy.get(e.id) ?? []).map((a) => ({ id: a.id, balance: Number(a.balance), installment: installmentFor(a, period) })),
       (deductionsBy.get(e.id) ?? []).map((d) => ({ label: d.name, amount: Number(d.amount), ...(d.remarks ? { remarks: d.remarks } : {}) })),
     );
     warnings += pay.warnings.length;
@@ -250,6 +250,8 @@ async function upsertDays(tx: Tx, rows: Record<string, unknown>[]) {
 /** Lock a period and apply cash advance installments to balances. */
 export async function finalizePayroll(periodId: string) {
   await ensureCashAdvanceOverride();
+  const period = await getPeriod(periodId);
+  if (!period) throw new Error("Period not found");
   await sql.begin(async (tx) => {
     const [p] = await tx<{ status: string }[]>`select status from payroll_periods where id = ${periodId} for update`;
     if (!p || p.status !== "draft") throw new Error("Only draft periods can be finalized");
@@ -258,11 +260,13 @@ export async function finalizePayroll(periodId: string) {
     for (const it of items) {
       for (const ca of it.details.cashAdvances ?? []) {
         // A one-time Per cutoff amount is used up by this cutoff: clear it (kept on the payment so Reopen can put it back).
-        const [cur] = await tx<{ next_installment: string | null }[]>`select next_installment::text from cash_advances where id = ${ca.id} for update`;
-        const oneTime = cur?.next_installment ?? null;
+        const [cur] = await tx<{ next_installment: string | null; next_installment_cutoff: string | null }[]>`
+          select next_installment::text, next_installment_cutoff::text from cash_advances where id = ${ca.id} for update`;
+        const oneTime = cur && oneTimeApplies(cur, period) ? cur.next_installment : null;
         await tx`insert into cash_advance_payments (cash_advance_id, payroll_item_id, amount, one_time_installment)
                  values (${ca.id}, ${it.id}, ${ca.amount}, ${oneTime}::numeric)`;
-        await tx`update cash_advances set balance = greatest(0, balance - ${ca.amount}), next_installment = null,
+        await tx`update cash_advances set balance = greatest(0, balance - ${ca.amount}),
+                   next_installment = case when ${oneTime}::numeric is null then next_installment else null end,
                    status = case when balance - ${ca.amount} <= 0 then 'paid' else status end where id = ${ca.id}`;
       }
     }

@@ -2,6 +2,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { loadEmploymentStatuses } from "@/lib/employment-status";
+import { ensureSeparationDates } from "@/lib/separation";
 import { TableSearch } from "../../table-search";
 import { sql } from "@/lib/db";
 import { currentAccount } from "@/lib/accounts";
@@ -93,6 +94,7 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
   const qs = new URLSearchParams({ ...(all ? { show: "all" } : {}), ...(day ? { day } : {}), ...(storeId ? { store: storeId } : {}), ...(emp ? { emp } : {}) }).toString();
   const here = qs ? `${PAGE}?${qs}` : PAGE;
   await ensureHolidayPayTable();
+  await ensureSeparationDates();
   // Rows appear after a payroll compute fills attendance_days: holidays worked, and regular/double holidays not worked on a work day.
   const listed = await sql<Row[]>`
     select a.employee_id, a.work_date::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store,
@@ -107,6 +109,8 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
       -- Finalized payrolls are closed; only days still open to change are listed.
       and not exists (select 1 from payroll_periods p where p.status <> 'draft' and a.work_date between p.period_start and p.period_end)
       and (a.status = 'present' or (a.status = 'absent' and h.kind <> 'special'))
+      -- Separated employees: only days up to their separation date.
+      and (e.active or a.work_date <= e.separated_on)
       ${all ? sql`` : sql`and d.status is null`}
       ${storeId ? sql`and a.store_id = ${storeId}::uuid` : sql``}
       ${emp === "none" ? sql`and e.employment_status is null` : emp ? sql`and e.employment_status = ${emp}` : sql``}

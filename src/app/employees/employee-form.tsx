@@ -1,5 +1,5 @@
 "use client";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { saveEmployee } from "./actions";
 import { DAYS, type FormValues } from "@/lib/employee-form";
 
@@ -59,13 +59,7 @@ export function EmployeeForm({ initial, stores, shifts, statuses, id }: { initia
           </label>
           {field("hired_on", "Date hired", { type: "date" })}
           {field("device_user_id", "Biometric device ID", { placeholder: "User no. on the ZKTeco device" })}
-          <label>Status
-            <select name="active" defaultValue={val("active") || "1"}>
-              <option value="1">Active</option>
-              <option value="0">Separated / inactive</option>
-            </select>
-          </label>
-          {field("separated_on", "Separation date", { type: "date" })}
+          <StatusFields active={val("active") || "1"} separatedOn={val("separated_on")} hiredOn={val("hired_on")} />
         </div>
         <div className="days">
           <span className="muted">Rest days</span>
@@ -107,5 +101,27 @@ export function EmployeeForm({ initial, stores, shifts, statuses, id }: { initia
 
       <div className="toolbar"><button type="submit" disabled={pending}>{pending ? "Saving…" : id ? "Save changes" : "Add employee"}</button></div>
     </form>
+  );
+}
+
+/** Status plus separation date: the date is required (and only shown) for Separated / inactive. */
+function StatusFields({ active: initialActive, separatedOn, hiredOn }: { active: string; separatedOn: string; hiredOn: string }) {
+  const [active, setActive] = useState(initialActive);
+  const separated = active === "0";
+  return (
+    <>
+      <label>Status
+        <select name="active" value={active} onChange={(e) => setActive(e.target.value)}>
+          <option value="1">Active</option>
+          <option value="0">Separated / inactive</option>
+        </select>
+      </label>
+      {separated && (
+        <label>Separation date *
+          <input name="separated_on" type="date" defaultValue={separatedOn} required min={hiredOn || undefined} />
+          <span className="small-note muted">Last day of work. They stay in the payroll cut-off that has this date and are left out of every later cut-off, Overtime and Holiday pay.</span>
+        </label>
+      )}
+    </>
   );
 }

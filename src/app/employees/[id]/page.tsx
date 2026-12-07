@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ensureSeparationDates } from "@/lib/separation";
 import { notFound } from "next/navigation";
 import { sql } from "@/lib/db";
 import { ensureEmploymentStatusColumn } from "@/lib/employment-status";
@@ -14,6 +15,7 @@ export default async function EditEmployee({ params, searchParams }: { params: P
   const { id } = await params;
   const { saved } = await searchParams;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  await ensureSeparationDates();
   await ensureEmploymentStatusColumn();
   const [e] = await sql<Record<string, unknown>[]>`
     select employee_no, first_name, last_name, position, coalesce(employment_status, '') as employment_status, store_id::text, coalesce(shift_id::text, '') as shift_id, rest_days,

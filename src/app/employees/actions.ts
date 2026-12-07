@@ -41,6 +41,11 @@ export async function saveEmployee(prev: SaveState | null, fd: FormData): Promis
     if (c === "23503") return fail("The chosen store or shift no longer exists.");
     throw err;
   }
+  // Separated: take them off later draft payrolls straight away (finalized ones are never changed).
+  if (!e.active && e.separated_on) {
+    await sql`delete from payroll_items i using payroll_periods p
+              where p.id = i.period_id and p.status = 'draft' and p.period_start > ${e.separated_on}::date and i.employee_id = ${savedId}`;
+  }
   // Punches that arrived before this device ID was set get linked now.
   if (e.device_user_id) {
     await sql`update punches set employee_id = ${savedId} where device_user_id = ${e.device_user_id} and employee_id is null`;

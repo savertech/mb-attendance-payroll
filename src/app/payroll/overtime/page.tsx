@@ -7,6 +7,7 @@ import { BulkBar, SelectAll } from "./bulk";
 import { FilterForm } from "../../filter-form";
 import { TableSearch } from "../../table-search";
 import { loadEmploymentStatuses } from "@/lib/employment-status";
+import { ensureSeparationDates } from "@/lib/separation";
 
 export const dynamic = "force-dynamic";
 
@@ -57,8 +58,8 @@ async function decide(formData: FormData) {
       const r = await tx`
         insert into overtime_requests (employee_id, work_date, minutes, status, decided_at)
         select a.employee_id, a.work_date, least(${minutes}::int, a.overtime_claimable_minutes), ${approve ? "approved" : "rejected"}, now()
-        from attendance_days a
-        where a.employee_id = ${x.employeeId}::uuid and a.work_date = ${x.date}::date and a.overtime_claimable_minutes > 0
+        from attendance_days a join employees e on e.id = a.employee_id
+        where (e.active or a.work_date <= e.separated_on) and a.employee_id = ${x.employeeId}::uuid and a.work_date = ${x.date}::date and a.overtime_claimable_minutes > 0
         on conflict (employee_id, work_date) do update set minutes = excluded.minutes, status = excluded.status, decided_at = now()`;
       done += r.count;
     }
@@ -76,6 +77,7 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
   const qs = new URLSearchParams({ ...(storeId ? { store: storeId } : {}), ...(emp ? { emp } : {}) }).toString();
   const here = qs ? `${PAGE}?${qs}` : PAGE;
   const stores = await sql<{ id: string; name: string }[]>`select id::text, name from stores order by name`;
+  await ensureSeparationDates();
   // OT shows up here after a payroll compute fills attendance_days (claimable = time past shift end).
   const rows = await sql<{ employee_id: string; work_date: string; name: string; employee_no: string; store: string; time_out: Date | null; claimable: number; status: string | null; approved: number | null }[]>`
     select a.employee_id, a.work_date::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, a.time_out,
@@ -83,6 +85,8 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
     from attendance_days a join employees e on e.id = a.employee_id join stores s on s.id = a.store_id
     left join overtime_requests r on r.employee_id = a.employee_id and r.work_date = a.work_date
     where a.overtime_claimable_minutes > 0 and a.work_date >= current_date - 45
+      -- Separated employees: only days up to their separation date.
+      and (e.active or a.work_date <= e.separated_on)
       ${storeId ? sql`and a.store_id = ${storeId}::uuid` : sql``}
       ${emp === "none" ? sql`and e.employment_status is null` : emp ? sql`and e.employment_status = ${emp}` : sql``}
     order by (r.status is null) desc, a.work_date desc, s.name`;

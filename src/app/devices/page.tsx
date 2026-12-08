@@ -31,6 +31,7 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
     from devices d join stores s on s.id = d.store_id order by s.name, d.serial_no`;
   const [hostname, port] = host.split(":");
   const attempts = unknownAdmsAttempts();
+  const httpsPort = process.env.ADMS_HTTPS_PORT ?? "3443"; // set by scripts/start.mjs; each installed copy has its own
   return (
     <>
       <div className="head"><h1>Devices</h1></div>
@@ -41,7 +42,7 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
           Register the device here, then on the device go to <b>Menu → Comm. → Cloud Server Setting</b> (called ADMS on some models) and set
           Server Address <code>{hostname}</code>, Server Port <code>{port ?? "443"}</code>{port ? "" : " (HTTPS on)"} and Enable Domain Name if you type a name.
           The device then sends every punch here within seconds and uploads its stored log on first connect.
-          {port && <> If the device has no HTTPS switch and never shows up here, it only speaks HTTPS: use Server Port <code>3443</code> instead.</>}
+          {port && httpsPort !== "0" && <> If the device has no HTTPS switch and never shows up here, it only speaks HTTPS: use Server Port <code>{httpsPort}</code> instead.</>}
         </p>
         <form action={addDevice} className="toolbar">
           <label>Serial number<input name="serial" placeholder="e.g. CKJX201060123" required /></label>

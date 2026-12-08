@@ -8,7 +8,7 @@ import { FilterForm } from "../../filter-form";
 import { TableSearch } from "../../table-search";
 import { loadEmploymentStatuses } from "@/lib/employment-status";
 import { ensureSeparationDates } from "@/lib/separation";
-import { ensureOvertimeRates, OT_UNIT_LABEL } from "@/lib/pay-rates";
+import { EMPLOYEE_OT_JOIN, ensureOvertimeRates, OT_UNIT_LABEL } from "@/lib/pay-rates";
 import { overtimePayFor } from "@/lib/payroll";
 
 export const dynamic = "force-dynamic";
@@ -85,10 +85,9 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
   const rows = await sql<{ employee_id: string; work_date: string; name: string; employee_no: string; store: string; time_out: Date | null; claimable: number; status: string | null; approved: number | null; ot_name: string | null; ot_unit: "hour" | "30min" | null; ot_amount: string | null }[]>`
     select a.employee_id, a.work_date::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, a.time_out,
            a.overtime_claimable_minutes as claimable, r.status, r.minutes as approved,
-           coalesce(eo.name, dfo.name) as ot_name, coalesce(eo.unit, dfo.unit) as ot_unit, coalesce(eo.amount, dfo.amount)::text as ot_amount
+           eo.name as ot_name, eo.unit as ot_unit, eo.amount::text as ot_amount
     from attendance_days a join employees e on e.id = a.employee_id join stores s on s.id = a.store_id
-    left join overtime_rates eo on eo.id = e.overtime_rate_id
-    left join overtime_rates dfo on dfo.is_default
+    ${sql.unsafe(EMPLOYEE_OT_JOIN)}
     left join overtime_requests r on r.employee_id = a.employee_id and r.work_date = a.work_date
     where a.overtime_claimable_minutes > 0 and a.work_date >= current_date - 45
       -- Separated employees: only days up to their separation date.
@@ -100,9 +99,8 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
     <>
       <p className="muted">
         Overtime approvals: only approved minutes are paid, at the overtime rate on <Link className="link" href="/settings/rates">Settings → Rates</Link>
-        {" "}(whole hours or 30-minute blocks per day). Recompute payroll after deciding.
+        {" "}linked to each employee&apos;s Rate type (whole hours or 30-minute blocks per day; no overtime rate = not paid). Recompute payroll after deciding.
       </p>
-      {rows.some((r) => !r.ot_unit) && <p className="notice error">No overtime rate is set, so approved overtime pays ₱0. Add one on <Link className="link" href="/settings/rates">Settings → Rates</Link>.</p>}
       {msg && <p className="notice">{msg}</p>}
       <FilterForm className="toolbar no-print">
         <label>Store
@@ -148,6 +146,7 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
                     <td className="num" title={r.ot_unit ? `${r.ot_name}: ${peso(Number(r.ot_amount))} ${OT_UNIT_LABEL[r.ot_unit]}` : "No overtime rate set"}>
                       {(() => {
                         const rate = r.ot_unit ? { unit: r.ot_unit, amount: Number(r.ot_amount) } : null;
+                        if (!rate) return <span className="muted">No overtime rate</span>;
                         if (r.status === "approved") return peso(overtimePayFor(r.approved ?? 0, rate));
                         if (r.status === "rejected") return <span className="muted">—</span>;
                         return <span className="muted">{peso(overtimePayFor(r.claimable, rate))} if all approved</span>;

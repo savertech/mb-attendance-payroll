@@ -33,15 +33,15 @@ export async function saveEmployee(prev: SaveState | null, fd: FormData): Promis
   } else if (choice) {
     return fail("Choose a rate type.");
   }
-  // Overtime rate: blank = the default overtime rate.
+  // Overtime rate on the profile: only used with a custom amount (a Rate type brings its own). Blank = none.
   await ensureOvertimeRates();
   const otChoice = typeof values.overtime_rate === "string" ? values.overtime_rate : "";
   let overtime_rate_id: string | null = null;
-  if (otChoice) {
+  if (otChoice && !pay_rate_id) {
     if (!/^[0-9a-f-]{36}$/i.test(otChoice)) return fail("Choose an overtime rate.");
-    const [o] = await sql<{ id: string; is_default: boolean }[]>`select id, is_default from overtime_rates where id = ${otChoice}`;
+    const [o] = await sql<{ id: string }[]>`select id from overtime_rates where id = ${otChoice}`;
     if (!o) return fail("That overtime rate was deleted. Choose another one.");
-    overtime_rate_id = o.is_default ? null : o.id;
+    overtime_rate_id = o.id;
   }
   const parsed = parseEmployee(values);
   if ("error" in parsed) return fail(parsed.error);

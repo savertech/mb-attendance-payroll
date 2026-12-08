@@ -74,17 +74,7 @@ export function EmployeeForm({ initial, stores, shifts, statuses, rates, otRates
       <fieldset className="card">
         <legend>Pay</legend>
         <div className="grid-form">
-          <RateFields rates={rates} choice={val("pay_rate") || `custom-${val("rate_type") || "daily"}`} amount={val("rate")} />
-          <label>Overtime rate
-            <select name="overtime_rate" defaultValue={val("overtime_rate")}>
-              {(() => {
-                const d = otRates.find((r) => r.is_default);
-                return <option value="">{d ? `Default: ${d.name} (₱${pesoAmt(d.amount)} ${OT_UNIT_LABEL[d.unit]})` : "Default (none set yet)"}</option>;
-              })()}
-              {otRates.filter((r) => !r.is_default).map((r) => <option key={r.id} value={r.id}>{r.name} (₱{pesoAmt(r.amount)} {OT_UNIT_LABEL[r.unit]})</option>)}
-            </select>
-            <span className="small-note muted">Set on Settings → Rates. Pays approved overtime in whole blocks.</span>
-          </label>
+          <RateFields rates={rates} otRates={otRates} otChoice={val("overtime_rate")} choice={val("pay_rate") || `custom-${val("rate_type") || "daily"}`} amount={val("rate")} />
           {field("hours_per_day", "Hours per day", { type: "number", min: "1", max: "24", step: "0.5" })}
           <label className="check"><input type="checkbox" name="minimum_wage_earner" defaultChecked={val("minimum_wage_earner") === "on" || val("minimum_wage_earner") === "1"} />Minimum wage earner (no withholding tax)</label>
         </div>
@@ -138,7 +128,7 @@ const pesoAmt = (a: string) => Number(a).toLocaleString("en-PH", { minimumFracti
  * Rate type = a rate from Settings → Rates (fills in the amount, which then follows that rate) or a custom daily/hourly
  * amount typed by hand for this employee only.
  */
-function RateFields({ rates, choice: initialChoice, amount: initialAmount }: { rates: PayRate[]; choice: string; amount: string }) {
+function RateFields({ rates, otRates, otChoice, choice: initialChoice, amount: initialAmount }: { rates: PayRate[]; otRates: OvertimeRateRow[]; otChoice: string; choice: string; amount: string }) {
   const [choice, setChoice] = useState(initialChoice);
   const [amount, setAmount] = useState(initialAmount);
   const picked = rates.find((r) => r.id === choice);
@@ -169,6 +159,28 @@ function RateFields({ rates, choice: initialChoice, amount: initialAmount }: { r
           onChange={(e) => setAmount(e.target.value)} className={picked ? "readonly" : undefined} />
         {picked && <span className="small-note muted">Set by the rate. Change it on Settings → Rates, or pick a custom rate.</span>}
       </label>
+      {(() => {
+        const otLabel = (o: OvertimeRateRow) => `${o.name} (₱${pesoAmt(o.amount)} ${OT_UNIT_LABEL[o.unit]})`;
+        if (picked) {
+          // Overtime rate comes from the Rate type.
+          const o = otRates.find((x) => x.id === picked.overtime_rate_id);
+          return (
+            <label>Overtime rate
+              <input value={o ? otLabel(o) : "No overtime rate"} readOnly className="readonly" />
+              <span className="small-note muted">Linked to the rate type on Settings → Rates.{o ? "" : " Approved overtime is not paid."}</span>
+            </label>
+          );
+        }
+        return (
+          <label>Overtime rate
+            <select name="overtime_rate" defaultValue={otChoice}>
+              <option value="">No overtime rate</option>
+              {otRates.map((o) => <option key={o.id} value={o.id}>{otLabel(o)}</option>)}
+            </select>
+            <span className="small-note muted">For this custom amount. Pays approved overtime in whole blocks.</span>
+          </label>
+        );
+      })()}
     </>
   );
 }

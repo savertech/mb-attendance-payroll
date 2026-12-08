@@ -7,8 +7,9 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import tls from "node:tls";
+import { fileURLToPath } from "node:url";
 
-const root = path.dirname(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")));
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url))); // fileURLToPath copes with spaces in the folder name
 process.chdir(root);
 
 // ---------- The app ----------

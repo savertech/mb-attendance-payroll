@@ -4,6 +4,7 @@ import { sql } from "@/lib/db";
 import { fmtTime } from "../format";
 import { currentAccount } from "@/lib/accounts";
 import { DeleteDevice } from "./delete-button";
+import { unknownAdmsAttempts } from "@/lib/adms";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,7 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
            (select count(*)::int from punches p where p.device_id = d.id) as punches
     from devices d join stores s on s.id = d.store_id order by s.name, d.serial_no`;
   const [hostname, port] = host.split(":");
+  const attempts = unknownAdmsAttempts();
   return (
     <>
       <div className="head"><h1>Devices</h1></div>
@@ -55,6 +57,22 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
           hours still count on their own payroll and schedule, and the dashboard shows which store they clocked in at.
         </p>
       </section>
+      {attempts.length > 0 && (
+        <section className="card stack">
+          <h2>Devices trying to connect that are not registered</h2>
+          <p className="muted">
+            These devices reached this app but their serial number is not in the list below, so their punches are refused.
+            If one is yours, save it above using exactly this serial number.
+          </p>
+          <ul>
+            {attempts.map((a) => (
+              <li key={a.sn}>
+                <b>{a.sn}</b> from {a.ip}, last tried {fmtTime(a.at)} ({a.count} {a.count === 1 ? "try" : "tries"})
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div className="table-wrap">
         <table>
           <thead><tr><th>Serial</th><th>Type</th><th>Store</th><th>Last seen</th><th className="num">Punches</th>{isAdmin && <th className="num"><span className="sr-only">Actions</span></th>}</tr></thead>

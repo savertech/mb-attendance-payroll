@@ -7,7 +7,7 @@ import { loadActiveShifts, loadAutoMatchShift } from "./attendance-settings";
 import { loadHolidayDecisions } from "./holiday-pay";
 import { computePayroll, type DayType, type PayDay } from "./payroll";
 import { datesBetween, dayOfWeek } from "./periods";
-import { ensureOvertimeRates } from "./pay-rates";
+import { EMPLOYEE_OT_JOIN, ensureOvertimeRates } from "./pay-rates";
 import { ensureSeparationDates } from "./separation";
 import { diffPayroll, type DaySnapshot, type ItemSnapshot, type PayrollChanges } from "./payroll-changes";
 
@@ -116,11 +116,10 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
   }[]>`
     select e.id, case when e.active then null else e.separated_on::text end as separated_on, e.store_id, e.rest_days, e.rate_type, e.rate::text, e.hours_per_day::text, e.minimum_wage_earner, s.name as shift_name,
            s.start_time::text, s.end_time::text, s.break_minutes, st.grace_minutes, st.min_overtime_minutes,
-           -- Overtime rate: the employee's own, else the default (Settings → Rates).
-           coalesce(eo.unit, dfo.unit) as ot_unit, coalesce(eo.amount, dfo.amount)::text as ot_amount
+           -- Overtime rate: linked to their Rate type, or on their profile for a custom amount (Settings → Rates).
+           eo.unit as ot_unit, eo.amount::text as ot_amount
     from employees e join stores st on st.id = e.store_id left join shifts s on s.id = e.shift_id
-    left join overtime_rates eo on eo.id = e.overtime_rate_id
-    left join overtime_rates dfo on dfo.is_default
+    ${sql.unsafe(EMPLOYEE_OT_JOIN)}
     -- Separated employees stay only in the cutoff that contains their separation date (and earlier ones).
     where e.active or e.separated_on >= ${period.period_start}::date`;
   const ids = emps.map((e) => e.id);

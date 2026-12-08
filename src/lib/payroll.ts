@@ -17,7 +17,7 @@ export interface EmployeePay {
   rate: number; // PHP per hour or per day
   hoursPerDay: number; // usually 8; used to convert daily -> hourly
   minimumWageEarner: boolean; // exempt from withholding tax
-  /** Flat overtime rate from Settings → Rates (the employee's own, else the default). None = overtime is not paid. */
+  /** Flat overtime rate from Settings → Rates (linked to the Rate type, or on the profile for a custom amount). None = overtime is not paid. */
   overtimeRate?: OvertimeRate | null;
 }
 
@@ -124,7 +124,7 @@ export function computePayroll(
     nd += d.nightDiffMinutes * perMin * m * 0.1; // regular hours only; overtime is paid at the flat overtime rate
   }
 
-  if (otMin > 0 && !emp.overtimeRate) warnings.push("Approved overtime not paid: no overtime rate set (Settings → Rates)");
+  if (otMin > 0 && !emp.overtimeRate) warnings.push("Approved overtime not paid: no overtime rate for this employee's Rate type (Settings → Rates)");
   holiday += opts.holidayPayAmount ?? 0;
   basic = r2(basic); lateUt = r2(lateUt); premium = r2(premium);
   holiday = r2(holiday); ot = r2(ot); nd = r2(nd);

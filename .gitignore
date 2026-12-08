@@ -4,3 +4,4 @@ node_modules
 *.tsbuildinfo
 zk-downloads/
 backups/
+.adms-cert/

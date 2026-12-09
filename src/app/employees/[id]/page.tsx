@@ -7,6 +7,7 @@ import { ensureOvertimeRates, ensurePayRates } from "@/lib/pay-rates";
 import type { FormValues } from "@/lib/employee-form";
 import { EmployeeForm } from "../employee-form";
 import { formOptions } from "../options";
+import { can } from "@/lib/permissions";
 import { DeleteEmployee } from "../delete-form";
 import { currentAccount } from "@/lib/accounts";
 
@@ -53,7 +54,7 @@ export default async function EditEmployee({ params, searchParams }: { params: P
         </span>
       </div>
       {saved && <p className="notice">Saved.</p>}
-      <EmployeeForm id={id} initial={initial} stores={stores} shifts={shifts} statuses={statuses} rates={rates} otRates={otRates} />
+      <EmployeeForm allowCustom={await can(me, "employees.customRate")} id={id} initial={initial} stores={stores} shifts={shifts} statuses={statuses} rates={rates} otRates={otRates} />
       {me?.role === "admin" && (
         <DeleteEmployee
           id={id}

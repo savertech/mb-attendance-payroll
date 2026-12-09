@@ -7,7 +7,7 @@ import { OT_UNIT_LABEL } from "@/lib/rate-labels";
 
 interface Opt { id: string; name: string }
 
-export function EmployeeForm({ initial, stores, shifts, statuses, rates, otRates, id }: { initial: FormValues; stores: Opt[]; shifts: Opt[]; statuses: string[]; rates: PayRate[]; otRates: OvertimeRateRow[]; id?: string }) {
+export function EmployeeForm({ initial, stores, shifts, statuses, rates, otRates, id, allowCustom = true }: { initial: FormValues; stores: Opt[]; shifts: Opt[]; statuses: string[]; rates: PayRate[]; otRates: OvertimeRateRow[]; id?: string; allowCustom?: boolean }) {
   const [state, action, pending] = useActionState(saveEmployee, null);
   const v = state?.values ?? initial;
   const val = (k: string) => (typeof v[k] === "string" ? (v[k] as string) : "");
@@ -74,7 +74,7 @@ export function EmployeeForm({ initial, stores, shifts, statuses, rates, otRates
       <fieldset className="card">
         <legend>Pay</legend>
         <div className="grid-form">
-          <RateFields rates={rates} otRates={otRates} otChoice={val("overtime_rate")} choice={val("pay_rate") || `custom-${val("rate_type") || "daily"}`} amount={val("rate")} />
+          <RateFields allowCustom={allowCustom} savedChoice={initial.pay_rate ? String(initial.pay_rate) : `custom-${String(initial.rate_type || "daily")}`} rates={rates} otRates={otRates} otChoice={val("overtime_rate")} choice={val("pay_rate") || `custom-${val("rate_type") || "daily"}`} amount={val("rate")} />
           {field("hours_per_day", "Hours per day", { type: "number", min: "1", max: "24", step: "0.5" })}
           <label className="check"><input type="checkbox" name="minimum_wage_earner" defaultChecked={val("minimum_wage_earner") === "on" || val("minimum_wage_earner") === "1"} />Minimum wage earner (no withholding tax)</label>
         </div>
@@ -128,11 +128,15 @@ const pesoAmt = (a: string) => Number(a).toLocaleString("en-PH", { minimumFracti
  * Rate type = a rate from Settings → Rates (fills in the amount, which then follows that rate) or a custom daily/hourly
  * amount typed by hand for this employee only.
  */
-function RateFields({ rates, otRates, otChoice, choice: initialChoice, amount: initialAmount }: { rates: PayRate[]; otRates: OvertimeRateRow[]; otChoice: string; choice: string; amount: string }) {
+function RateFields({ rates, otRates, otChoice, choice: initialChoice, amount: initialAmount, allowCustom, savedChoice }: { rates: PayRate[]; otRates: OvertimeRateRow[]; otChoice: string; choice: string; amount: string; allowCustom: boolean; savedChoice: string }) {
   const [choice, setChoice] = useState(initialChoice);
   const [amount, setAmount] = useState(initialAmount);
   const picked = rates.find((r) => r.id === choice);
   const basis = picked ? picked.basis : choice === "custom-hourly" ? "hourly" : "daily";
+  // Role Access "Custom Rate Type" denied: custom choices are hidden, except the custom rate an existing employee already has,
+  // which stays as it is (read-only) until a rate from Settings → Rates is picked.
+  const keepOnly = !allowCustom && !picked && choice === savedChoice ? choice : null;
+  const locked = !!picked || !!keepOnly;
   const shown = picked ? picked.amount : amount;
   return (
     <>
@@ -147,16 +151,23 @@ function RateFields({ rates, otRates, otChoice, choice: initialChoice, amount: i
               {rates.map((r) => <option key={r.id} value={r.id}>{r.name} (₱{pesoAmt(r.amount)}/{r.basis === "daily" ? "day" : "hr"})</option>)}
             </optgroup>
           )}
-          <optgroup label="Custom amount for this employee">
-            <option value="custom-daily">Custom daily rate</option>
-            <option value="custom-hourly">Custom hourly rate</option>
-          </optgroup>
+          {allowCustom ? (
+            <optgroup label="Custom amount for this employee">
+              <option value="custom-daily">Custom daily rate</option>
+              <option value="custom-hourly">Custom hourly rate</option>
+            </optgroup>
+          ) : savedChoice.startsWith("custom-") && (
+            <optgroup label="Current custom amount (can't be changed)">
+              <option value={savedChoice}>{savedChoice === "custom-hourly" ? "Custom hourly rate" : "Custom daily rate"}</option>
+            </optgroup>
+          )}
         </select>
       </label>
       <input type="hidden" name="rate_type" value={basis} />
       <label>Rate (₱/{basis === "daily" ? "day" : "hour"}) *
-        <input name="rate" type="number" min="0.01" step="0.01" required value={shown} readOnly={!!picked}
-          onChange={(e) => setAmount(e.target.value)} className={picked ? "readonly" : undefined} />
+        <input name="rate" type="number" min="0.01" step="0.01" required value={shown} readOnly={locked}
+          onChange={(e) => setAmount(e.target.value)} className={locked ? "readonly" : undefined} />
+        {keepOnly && <span className="small-note muted">Your account can&apos;t change custom rates. Pick a rate from Settings → Rates to change it.</span>}
         {picked && <span className="small-note muted">Set by the rate. Change it on Settings → Rates, or pick a custom rate.</span>}
       </label>
       {(() => {
@@ -173,7 +184,8 @@ function RateFields({ rates, otRates, otChoice, choice: initialChoice, amount: i
         }
         return (
           <label>Overtime rate
-            <select name="overtime_rate" defaultValue={otChoice}>
+            {keepOnly && <input type="hidden" name="overtime_rate" value={otChoice} />}
+            <select name={keepOnly ? undefined : "overtime_rate"} defaultValue={otChoice} disabled={!!keepOnly}>
               <option value="">No overtime rate</option>
               {otRates.map((o) => <option key={o.id} value={o.id}>{otLabel(o)}</option>)}
             </select>

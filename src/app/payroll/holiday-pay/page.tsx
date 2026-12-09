@@ -6,6 +6,7 @@ import { ensureSeparationDates } from "@/lib/separation";
 import { TableSearch } from "../../table-search";
 import { sql } from "@/lib/db";
 import { currentAccount } from "@/lib/accounts";
+import { can } from "@/lib/permissions";
 import { ensureHolidayPayTable, suggestedHolidayPay } from "@/lib/holiday-pay";
 import { fmtTime, peso } from "../../format";
 import { BulkBar, SelectAll } from "../overtime/bulk";
@@ -24,6 +25,11 @@ async function decide(fd: FormData) {
   "use server";
   const me = await currentAccount();
   if (!me || me.role === "supervisor") redirect("/login");
+  // Role Access "Approve/Reject Holiday Pay", checked on the server too.
+  if (!(await can(me, "holiday.decide"))) {
+    const b = String(fd.get("back") ?? PAGE);
+    redirect(`${b}${b.includes("?") ? "&" : "?"}msg=${encodeURIComponent("Not applied: your account is not allowed to approve or reject holiday pay.")}&err=1`);
+  }
   let decision: string, keys: string[];
   const one = fd.get("one");
   if (one) {
@@ -95,6 +101,7 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
   const here = qs ? `${PAGE}?${qs}` : PAGE;
   await ensureHolidayPayTable();
   await ensureSeparationDates();
+  const allowed = await can(await currentAccount(), "holiday.decide");
   // Rows appear after a payroll compute fills attendance_days: holidays worked, and regular/double holidays not worked on a work day.
   const listed = await sql<Row[]>`
     select a.employee_id, a.work_date::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store,
@@ -162,7 +169,8 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
           <Link className="link" href={all ? `${PAGE}?show=all` : PAGE}>Clear</Link>
         )}
       </form>
-      {rows.length > 0 && (
+      {!allowed && <p className="notice">Your account can view holiday pay but not approve or reject it (Settings → Accounts → Role Access).</p>}
+      {rows.length > 0 && allowed && (
         <BulkBar formId={FORM_ID}>
           <label className="mini">Amount for selected (₱)
             <input form={FORM_ID} type="number" name="bulk_amount" min="0.01" step="0.01" className="small" placeholder="optional" />
@@ -177,7 +185,7 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
           <table className="ot-table" id="holiday-table">
             <thead>
               <tr>
-                <th className="check">{rows.length > 0 && <SelectAll formId={FORM_ID} />}</th>
+                <th className="check">{rows.length > 0 && allowed && <SelectAll formId={FORM_ID} />}</th>
                 <th>Date</th><th>Holiday</th><th>Employee</th><th>Store</th><th>Worked</th><th>Holiday pay (₱)</th>
               </tr>
             </thead>
@@ -187,14 +195,15 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
                 const k = `${r.employee_id}|${r.work_date}`;
                 return (
                   <tr key={k} data-search={`${r.name} ${r.employee_no}`.toLowerCase()}>
-                    <td className="check"><input type="checkbox" name="sel" value={k} aria-label={`Select ${r.name} ${r.work_date}`} /></td>
+                    <td className="check">{allowed && <input type="checkbox" name="sel" value={k} aria-label={`Select ${r.name} ${r.work_date}`} />}</td>
                     <td>{fmtDate(r.work_date)}</td>
                     <td>{r.holiday}<div className="muted">{KIND[r.kind] ?? r.kind}</div></td>
                     <td>{r.name} <span className="muted">{r.employee_no}</span></td>
                     <td>{r.store}</td>
                     <td>{r.att === "present" ? `${fmtTime(r.time_in)} – ${fmtTime(r.time_out)}` : <span className="muted">Not worked (holiday pay)</span>}</td>
                     <td>
-                      <span className="inline">
+                      {!allowed && (r.status ? <span className={`chip p-${r.status}`}>{r.status}{r.status === "approved" && r.amount ? ` ${peso(Number(r.amount))}` : ""}</span> : <span className="chip p-pending">waiting</span>)}
+                      {allowed && <span className="inline">
                         <input type="number" name={`a:${k}`} min="0.01" step="0.01" className="small" aria-label="Holiday pay amount"
                           defaultValue={r.status === "approved" && r.amount ? Number(r.amount)
                             : suggestedHolidayPay({ rate: r.hol_rate, rate_kind: r.rate_kind }, { rate_type: r.rate_type, rate: r.emp_rate, hours_per_day: r.hours_per_day }) ?? undefined}
@@ -202,7 +211,7 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
                         <button name="one" value={`approve:${k}`} type="submit">Approve</button>
                         <button name="one" value={`reject:${k}`} type="submit" className="secondary">Reject</button>
                         {r.status && <><span className={`chip p-${r.status}`}>{r.status}{r.status === "approved" && r.amount ? ` ${peso(Number(r.amount))}` : ""}</span><button name="one" value={`undo:${k}`} type="submit" className="link-button">Undo</button></>}
-                      </span>
+                      </span>}
                     </td>
                   </tr>
                 );

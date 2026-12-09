@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { finalizePayroll, getPeriod, payrollChanges, reopenPayroll, runPayroll, staleDeductions } from "@/lib/payroll-run";
 import { currentAccount } from "@/lib/accounts";
+import { can } from "@/lib/permissions";
 import { peso } from "../../format";
 import { ensureHolidayPayTable } from "@/lib/holiday-pay";
 import { SubmitButton } from "../submit-button";
@@ -31,8 +32,8 @@ async function finalize(formData: FormData) {
 async function reopen(formData: FormData) {
   "use server";
   const id = String(formData.get("id"));
-  const me = await currentAccount();
-  if (me?.role !== "admin") redirect(`/payroll/${id}`);
+  // Role Access "Reopen Payroll for changes" (admins by default), checked on the server too.
+  if (!(await can(await currentAccount(), "payroll.reopen"))) redirect(`/payroll/${id}`);
   await reopenPayroll(id);
   redirect(`/payroll/${id}`);
 }
@@ -72,7 +73,7 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
   // Drafts: everything that changed since the last compute. Finalized: only deductions (they're locked otherwise).
   const changes = draft && items.length ? await payrollChanges(id) : null;
   const stale = draft ? [] : await staleDeductions(id);
-  const isAdmin = (await currentAccount())?.role === "admin";
+  const canReopen = await can(await currentAccount(), "payroll.reopen");
 
   return (
     <>
@@ -98,7 +99,7 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
         {draft && items.length > 0 && (
           <form action={finalize}><input type="hidden" name="id" value={id} /><SubmitButton pending="Finalizing… please wait">Recompute and finalize (locks period, applies cash advances)</SubmitButton></form>
         )}
-        {period.status === "finalized" && isAdmin && (
+        {period.status === "finalized" && canReopen && (
           <form action={reopen}><input type="hidden" name="id" value={id} /><SubmitButton className="secondary" pending="Reopening…">Reopen for changes</SubmitButton></form>
         )}
         <FilterForm className="inline">
@@ -150,7 +151,7 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
         <p className="notice warn-notice">
           Deductions changed after this payroll was {draft ? "computed" : "finalized"}, so the payslips of {stale.slice(0, 3).join(", ")}
           {stale.length > 3 ? ` and ${stale.length - 3} more` : ""} don&apos;t show them yet.{" "}
-          {draft ? <>Click <b>Recompute payroll</b> to apply them.</> : <>To apply them, {isAdmin ? <>click <b>Reopen for changes</b>, then recompute and finalize again.</> : "ask an admin to reopen this payroll."}</>}
+          {draft ? <>Click <b>Recompute payroll</b> to apply them.</> : <>To apply them, {canReopen ? <>click <b>Reopen for changes</b>, then recompute and finalize again.</> : "ask someone allowed to reopen payroll to reopen it."}</>}
         </p>
       )}
 

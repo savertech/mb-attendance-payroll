@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { FilterForm } from "../../filter-form";
 import { DeleteDeduction } from "./delete-button";
+import { can } from "@/lib/permissions";
+import { currentAccount } from "@/lib/accounts";
 import { EmployeePicker } from "./employee-picker";
 import { ensureEmploymentStatusColumn } from "@/lib/employment-status";
 import { sql } from "@/lib/db";
@@ -22,6 +24,7 @@ interface Row {
 
 export default async function Deductions({ searchParams }: { searchParams: Promise<Search> }) {
   const q = await searchParams;
+  const canEdit = await can(await currentAccount(), "deductions.edit");
   const today = manilaDate(new Date());
   const [rules, opened] = await Promise.all([loadCutoffRules(), loadPayrollCutoffs()]);
   const current = currentCutoff(today, rules, opened);
@@ -165,7 +168,7 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
                   </td>
                   <td className="num">{peso(Number(r.amount))}</td>
                   <td className="actions">
-                    {r.active && !isLocked && (
+                    {canEdit && r.active && !isLocked && (
                       <details className="row-edit">
                         <summary>Edit</summary>
                         <form action={updateDeduction} className="stack-sm">
@@ -191,7 +194,7 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
                         )}
                       </details>
                     )}
-                    {!isLocked && !r.on_final && (
+                    {canEdit && !isLocked && !r.on_final && (
                       <DeleteDeduction id={r.id} back={backUrl} what={`${r.type} ₱${Number(r.amount).toLocaleString("en-PH", { minimumFractionDigits: 2 })} for ${r.employee}`} />
                     )}
                     {(isLocked || r.on_final) && (

@@ -7,6 +7,10 @@ export const PERMISSIONS = [
   { key: "ca.delete", label: "Delete CA", hint: "Delete a cash advance on Payroll → Cash advances.", defaultRoles: ["admin"] },
   { key: "overtime.decide", label: "Approve/Reject Overtime", hint: "Approve or reject on Payroll → Overtime.", defaultRoles: ["admin", "user"] },
   { key: "ca.decide", label: "Approve/Reject CA", hint: "Approve or reject new cash advances. Without it, a cash advance this account adds waits for approval.", defaultRoles: ["admin", "user"] },
+  { key: "holiday.decide", label: "Approve/Reject Holiday Pay", hint: "Approve, reject or undo on Payroll → Holiday pay.", defaultRoles: ["admin", "user"] },
+  { key: "deductions.edit", label: "Edit/Delete Deductions", hint: "Edit, stop repeating or delete on Payroll → Deductions (adding is not affected).", defaultRoles: ["admin", "user"] },
+  { key: "cashbond.return", label: "Return Cashbond", hint: "Record or undo a CashBond return on Payroll → CashBond.", defaultRoles: ["admin", "user"] },
+  { key: "payroll.reopen", label: "Reopen Payroll for changes", hint: "Reopen a finalized payroll on Payroll Cut-off.", defaultRoles: ["admin"] },
 ] as const satisfies readonly { key: string; label: string; hint: string; defaultRoles: readonly Role[] }[];
 
 export type PermissionKey = (typeof PERMISSIONS)[number]["key"];

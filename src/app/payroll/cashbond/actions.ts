@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { currentAccount } from "@/lib/accounts";
+import { can } from "@/lib/permissions";
 import { ensureReturnsTable } from "@/lib/cashbond";
 import { peso } from "../../format";
 
@@ -13,6 +14,7 @@ const back = (msg: string, err = false) => redirect(`${PAGE}?${err ? "err=1&" : 
 export async function returnCashbond(fd: FormData) {
   const me = await currentAccount();
   if (!me || me.role === "supervisor") redirect("/login");
+  if (!(await can(me, "cashbond.return"))) back("Not changed: your account is not allowed to return CashBond.", true);
   const employeeId = String(fd.get("employee_id") ?? "");
   const amount = Math.round(Number(String(fd.get("amount") ?? "").replace(/,/g, "")) * 100) / 100;
   const on = String(fd.get("returned_on") ?? "");
@@ -43,6 +45,7 @@ export async function returnCashbond(fd: FormData) {
 export async function undoReturn(fd: FormData) {
   const me = await currentAccount();
   if (!me || me.role === "supervisor") redirect("/login");
+  if (!(await can(me, "cashbond.return"))) back("Not changed: your account is not allowed to return CashBond.", true);
   const id = String(fd.get("id") ?? "");
   if (!UUID.test(id)) back("Return not found.", true);
   await sql`delete from cashbond_returns where id = ${id}`;

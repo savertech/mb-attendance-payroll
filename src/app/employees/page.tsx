@@ -4,6 +4,7 @@ import { FilterForm } from "../filter-form";
 import { sql } from "@/lib/db";
 import { peso } from "../format";
 import { currentAccount } from "@/lib/accounts";
+import { can } from "@/lib/permissions";
 import { loadEmploymentStatuses } from "@/lib/employment-status";
 import { setEmploymentStatus } from "./actions";
 import { SelectAll } from "./select-all";
@@ -16,7 +17,7 @@ export default async function Employees({ searchParams }: { searchParams: Promis
   const { q = "", store = "", status = "active", emp = "", msg, err } = await searchParams;
   const statuses = await loadEmploymentStatuses();
   const me = await currentAccount();
-  const canEdit = me?.role !== "supervisor";
+  const canEdit = me?.role !== "supervisor" && (await can(me, "employees.edit"));
   const isAdmin = me?.role === "admin";
   const back = `/employees?${new URLSearchParams({ q, store, status, emp })}`;
   const stores = await sql<{ id: string; name: string }[]>`select id, name from stores order by name`;
@@ -65,26 +66,28 @@ export default async function Employees({ searchParams }: { searchParams: Promis
       </FilterForm>
       <form action={setEmploymentStatus} id="bulk-emp">
       <input type="hidden" name="back" value={back} />
-      {canEdit && rows.length > 0 && (
+      {(canEdit || isAdmin) && rows.length > 0 && (
         <div className="toolbar bulk-emp">
-          <span className="muted">For ticked employees, set employment status to</span>
-          <select name="employment_status" defaultValue={statuses[0] ?? ""} aria-label="Employment status">
-            {statuses.map((x) => <option key={x} value={x}>{x}</option>)}
-            <option value="">Not set</option>
-          </select>
-          <button type="submit" className="secondary">Apply</button>
-          <Link className="link small-note" href="/settings/employment-status">Manage statuses</Link>
+          {canEdit && <>
+            <span className="muted">For ticked employees, set employment status to</span>
+            <select name="employment_status" defaultValue={statuses[0] ?? ""} aria-label="Employment status">
+              {statuses.map((x) => <option key={x} value={x}>{x}</option>)}
+              <option value="">Not set</option>
+            </select>
+            <button type="submit" className="secondary">Apply</button>
+            <Link className="link small-note" href="/settings/employment-status">Manage statuses</Link>
+          </>}
           {isAdmin && <BulkDelete formId="bulk-emp" />}
         </div>
       )}
       <div className="table-wrap">
         <table>
-          <thead><tr>{canEdit && <th className="check"><SelectAll name="ids" /></th>}<th>Employee</th><th>No.</th><th>Position</th><th>Employment</th><th>Store</th><th>Shift</th><th className="num">Rate</th><th>Device ID</th><th></th></tr></thead>
+          <thead><tr>{(canEdit || isAdmin) && <th className="check"><SelectAll name="ids" /></th>}<th>Employee</th><th>No.</th><th>Position</th><th>Employment</th><th>Store</th><th>Shift</th><th className="num">Rate</th><th>Device ID</th><th></th></tr></thead>
           <tbody>
             {rows.length === 0 && <tr><td colSpan={10} className="muted">No employees found.</td></tr>}
             {rows.map((r) => (
               <tr key={r.id} className={r.active ? "" : "inactive"}>
-                {canEdit && <td className="check"><input type="checkbox" name="ids" value={r.id} aria-label={`Select ${r.name}`} /></td>}
+                {(canEdit || isAdmin) && <td className="check"><input type="checkbox" name="ids" value={r.id} aria-label={`Select ${r.name}`} /></td>}
                 <td><Link className="link" href={`/employees/${r.id}`}>{r.name}</Link>{!r.active && <span className="muted"> (separated{r.separated_on ? ` ${new Date(`${r.separated_on}T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}` : ""})</span>}</td>
                 <td>{r.employee_no}</td>
                 <td>{r.position ?? "—"}</td>

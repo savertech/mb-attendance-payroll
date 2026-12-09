@@ -10,6 +10,7 @@ export const PERMISSIONS = [
   { key: "holiday.decide", label: "Approve/Reject Holiday Pay", hint: "Approve, reject or undo on Payroll → Holiday pay.", defaultRoles: ["admin", "user"] },
   { key: "deductions.edit", label: "Edit/Delete Deductions", hint: "Edit, stop repeating or delete on Payroll → Deductions (adding is not affected).", defaultRoles: ["admin", "user"] },
   { key: "deductions.cutoff", label: "Change Deduction Cutoff", hint: "Add a deduction to a cutoff other than the current one. Without it, new deductions go on the current cutoff only.", defaultRoles: ["admin", "user"] },
+  { key: "employees.edit", label: "Edit Employees Details", hint: "Change a saved employee's profile, or set employment status on the Employees list. Without it, profiles are read-only (adding new employees still works).", defaultRoles: ["admin", "user"] },
   { key: "employees.customRate", label: "Custom Rate Type", hint: "Use \"Custom daily/hourly rate\" on an employee's Rate type. Without it, only rates from Settings → Rates can be picked.", defaultRoles: ["admin", "user"] },
   { key: "cashbond.return", label: "Return Cashbond", hint: "Record or undo a CashBond return on Payroll → CashBond.", defaultRoles: ["admin", "user"] },
   { key: "payroll.reopen", label: "Reopen Payroll for changes", hint: "Reopen a finalized payroll on Payroll Cut-off.", defaultRoles: ["admin"] },

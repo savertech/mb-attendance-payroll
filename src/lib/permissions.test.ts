@@ -17,7 +17,7 @@ describe("role access", () => {
     expect(resolvePermission("admin", "overtime.decide", "deny")).toBe(false);
   });
   it("keys", () => {
-    expect(PERMISSIONS.map((p) => p.key)).toEqual(["ca.delete", "overtime.decide", "ca.decide", "holiday.decide", "deductions.edit", "deductions.cutoff", "employees.customRate", "cashbond.return", "payroll.reopen"]);
+    expect(PERMISSIONS.map((p) => p.key)).toEqual(["ca.delete", "overtime.decide", "ca.decide", "holiday.decide", "deductions.edit", "deductions.cutoff", "employees.edit", "employees.customRate", "cashbond.return", "payroll.reopen"]);
     expect(isPermissionKey("ca.delete")).toBe(true);
     expect(isPermissionKey("nope")).toBe(false);
   });

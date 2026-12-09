@@ -54,7 +54,7 @@ export default async function EditEmployee({ params, searchParams }: { params: P
         </span>
       </div>
       {saved && <p className="notice">Saved.</p>}
-      <EmployeeForm allowCustom={await can(me, "employees.customRate")} id={id} initial={initial} stores={stores} shifts={shifts} statuses={statuses} rates={rates} otRates={otRates} />
+      <EmployeeForm readOnly={!(await can(me, "employees.edit"))} allowCustom={await can(me, "employees.customRate")} id={id} initial={initial} stores={stores} shifts={shifts} statuses={statuses} rates={rates} otRates={otRates} />
       {me?.role === "admin" && (
         <DeleteEmployee
           id={id}

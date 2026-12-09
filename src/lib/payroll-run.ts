@@ -229,11 +229,12 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
       }
       if (off && result.status !== "absent") {
         scheduleNotes.push(result.status === "present"
-          ? `${fmtDay(date)}: scheduled day off but has time in ${fmtT(result.timeIn!)} and out ${fmtT(result.timeOut!)}. Paid at the regular day rate. If they really swapped days, change the schedule and recompute.`
+          ? `${fmtDay(date)}: scheduled day off but has time in ${fmtT(result.timeIn!)} and out ${fmtT(result.timeOut!)}. Paid only for the time worked, measured against their usual shift ${label(shift)} (late and undertime apply). If they really swapped days, change the schedule and recompute.`
           : `${fmtDay(date)}: scheduled day off but has only one punch (${fmtT(result.timeIn!)}). Not paid until the missing time is added.`);
       }
-      // A worked day off: late/undertime don't apply; paid at the normal day rate (see below).
-      const r = off && result.status === "present" ? { ...result, lateMinutes: 0, undertimeMinutes: 0, regularMinutes: result.scheduledMinutes } : result;
+      // A worked day off is paid only for the time worked, measured against the usual shift: late and undertime apply
+      // (owner's rule, Dec 9 2026). Paid at the normal day rate, never the rest-day premium (see below).
+      const r = result;
       dayRows.push(dayRow(e.id, e.store_id, r));
       // Work on a scheduled day off is paid at the normal day rate, not the rest-day premium (owner's rule, Dec 2026).
       // A holiday still gets its holiday rate. An absent day off keeps restDay so no holiday pay is given for it.

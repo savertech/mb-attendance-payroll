@@ -6,6 +6,8 @@ import { PrintButton } from "../[id]/payslip/[employeeId]/print-button";
 import { manilaDate } from "@/lib/attendance";
 import { loadCashbondRows, loadReturns, type CashbondRow as Row } from "@/lib/cashbond";
 import { returnCashbond, undoReturn } from "./actions";
+import { can } from "@/lib/permissions";
+import { currentAccount } from "@/lib/accounts";
 import { SubmitButton } from "../submit-button";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +18,7 @@ export const dynamic = "force-dynamic";
  */
 export default async function CashBond({ searchParams }: { searchParams: Promise<{ store?: string; show?: string; msg?: string; err?: string }> }) {
   const q = await searchParams;
+  const canReturn = await can(await currentAccount(), "cashbond.return");
   const store = /^[0-9a-f-]{36}$/i.test(q.store ?? "") ? q.store! : "";
   const showResigned = q.show !== "active";
   const stores = await sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`;
@@ -99,17 +102,17 @@ export default async function CashBond({ searchParams }: { searchParams: Promise
                           <tr key={r.id}>
                             <td>Returned {r.returned_on}{r.note ? ` · ${r.note}` : ""}{r.by ? <span className="muted"> · by {r.by}</span> : null}</td>
                             <td>
-                              <form action={undoReturn} className="no-print">
+                              {canReturn && <form action={undoReturn} className="no-print">
                                 <input type="hidden" name="id" value={r.id} />
                                 <button type="submit" className="link-button">Undo</button>
-                              </form>
+                              </form>}
                             </td>
                             <td className="num">({peso(Number(r.amount))})</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
-                    {bal(e) > 0 && (
+                    {canReturn && bal(e) > 0 && (
                       <form action={returnCashbond} className="cashbond-return no-print">
                         <input type="hidden" name="employee_id" value={id} />
                         <input type="hidden" name="balance" value={bal(e)} />

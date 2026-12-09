@@ -8,6 +8,8 @@ describe("role access", () => {
     expect(roleDefault("user", "overtime.decide")).toBe(true);
     expect(roleDefault("supervisor", "ca.decide")).toBe(false);
     expect(resolvePermission("user", "ca.delete", null)).toBe(false);
+    expect(roleDefault("user", "payroll.reopen")).toBe(false);
+    expect(roleDefault("user", "deductions.edit")).toBe(true);
   });
   it("Allow and Deny win over the role", () => {
     expect(resolvePermission("user", "ca.delete", "allow")).toBe(true);
@@ -15,7 +17,7 @@ describe("role access", () => {
     expect(resolvePermission("admin", "overtime.decide", "deny")).toBe(false);
   });
   it("keys", () => {
-    expect(PERMISSIONS.map((p) => p.key)).toEqual(["ca.delete", "overtime.decide", "ca.decide"]);
+    expect(PERMISSIONS.map((p) => p.key)).toEqual(["ca.delete", "overtime.decide", "ca.decide", "holiday.decide", "deductions.edit", "cashbond.return", "payroll.reopen"]);
     expect(isPermissionKey("ca.delete")).toBe(true);
     expect(isPermissionKey("nope")).toBe(false);
   });

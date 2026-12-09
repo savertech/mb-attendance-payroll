@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { currentAccount } from "@/lib/accounts";
+import { can } from "@/lib/permissions";
 import { cutoffByStart, cutoffLabel } from "@/lib/deductions";
 import { loadCutoffRules, loadPayrollCutoffs } from "@/lib/cutoff-settings";
 
@@ -85,6 +86,7 @@ export async function addDeduction(fd: FormData) {
 export async function updateDeduction(fd: FormData) {
   const me = await currentAccount();
   if (!me || me.role === "supervisor") redirect("/login");
+  if (!(await can(me, "deductions.edit"))) back(fd, "Not changed: your account is not allowed to edit or delete deductions.", true);
   const id = String(fd.get("id") ?? "");
   const amount = amountOf(fd);
   if (!UUID.test(id)) back(fd, "Deduction not found.", true);
@@ -103,6 +105,7 @@ export async function updateDeduction(fd: FormData) {
 export async function removeDeduction(fd: FormData) {
   const me = await currentAccount();
   if (!me || me.role === "supervisor") redirect("/login");
+  if (!(await can(me, "deductions.edit"))) back(fd, "Not changed: your account is not allowed to edit or delete deductions.", true);
   const id = String(fd.get("id") ?? "");
   if (!UUID.test(id)) back(fd, "Deduction not found.", true);
   const [d] = await sql<{ recurring: boolean; cutoff_start: string | null }[]>`
@@ -123,6 +126,7 @@ export async function removeDeduction(fd: FormData) {
 export async function deleteDeduction(fd: FormData) {
   const me = await currentAccount();
   if (!me || me.role === "supervisor") redirect("/login");
+  if (!(await can(me, "deductions.edit"))) back(fd, "Not changed: your account is not allowed to edit or delete deductions.", true);
   const id = String(fd.get("id") ?? "");
   if (!UUID.test(id)) back(fd, "Deduction not found.", true);
   const [d] = await sql<{ recurring: boolean; cutoff_start: string | null; on_final: boolean; type: string; employee: string }[]>`

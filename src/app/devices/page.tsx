@@ -4,6 +4,8 @@ import { sql } from "@/lib/db";
 import { fmtTime } from "../format";
 import { currentAccount } from "@/lib/accounts";
 import { DeleteDevice } from "./delete-button";
+import { EditDevice } from "./edit-device";
+import { ensurePunchStore } from "@/lib/punch-store-column";
 import { unknownAdmsAttempts } from "@/lib/adms";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +15,7 @@ async function addDevice(formData: FormData) {
   const serial = String(formData.get("serial") ?? "").trim().toUpperCase();
   const storeId = String(formData.get("store_id") ?? "");
   if (!/^[A-Z0-9-]{4,40}$/.test(serial)) redirect("/devices?msg=Enter+the+serial+number+shown+on+the+device");
+  await ensurePunchStore(); // saving an existing serial can move it to another store; old punches keep theirs
   await sql`
     insert into devices (store_id, serial_no, vendor, model) values (${storeId}, ${serial}, 'zkteco', null)
     on conflict (serial_no) do update set store_id = excluded.store_id`;
@@ -25,8 +28,8 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "your-server";
   const stores = await sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`;
   const isAdmin = (await currentAccount())?.role === "admin";
-  const devices = await sql<{ id: string; serial_no: string; vendor: string | null; store: string; last_seen_at: Date | null; punches: number }[]>`
-    select d.id, d.serial_no, d.vendor, s.name as store, d.last_seen_at,
+  const devices = await sql<{ id: string; serial_no: string; vendor: string | null; model: string | null; store_id: string; store: string; last_seen_at: Date | null; punches: number }[]>`
+    select d.id, d.serial_no, d.vendor, d.model, d.store_id, s.name as store, d.last_seen_at,
            (select count(*)::int from punches p where p.device_id = d.id) as punches
     from devices d join stores s on s.id = d.store_id order by s.name, d.serial_no`;
   const [hostname, port] = host.split(":");
@@ -83,11 +86,18 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
             {devices.map((d) => (
               <tr key={d.serial_no}>
                 <td>{d.serial_no}</td>
-                <td>{d.vendor === "zkteco" ? "ZKTeco (network)" : d.vendor === "kiosk" ? "Time clock (PIN)" : d.vendor}</td>
+                <td>{d.vendor === "zkteco" ? "ZKTeco (network)" : d.vendor === "kiosk" ? "Time clock (PIN)" : d.vendor}{d.model && <div className="muted">{d.model}</div>}</td>
                 <td>{d.store}</td>
                 <td>{d.last_seen_at ? `${new Date(d.last_seen_at).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "Asia/Manila" })} ${fmtTime(new Date(d.last_seen_at))}` : "Never"}</td>
                 <td className="num">{d.punches}</td>
-                {isAdmin && <td className="num"><DeleteDevice id={d.id} serial={d.serial_no} punches={d.punches} /></td>}
+                {isAdmin && (
+                  <td className="num">
+                    <div className="row-actions">
+                      <EditDevice device={{ id: d.id, serial: d.serial_no, vendor: d.vendor, model: d.model, storeId: d.store_id }} stores={stores} />
+                      <DeleteDevice id={d.id} serial={d.serial_no} punches={d.punches} />
+                    </div>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

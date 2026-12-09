@@ -1,5 +1,6 @@
 // Payroll → Time Record: punches per employee per Manila day, middle punches included, repeat taps left out.
 import { sql } from "./db";
+import { ensurePunchStore } from "./punch-store-column";
 import { dropRepeatPunches, manilaDate, manilaTime } from "./attendance";
 
 export const TIME_RECORD_MAX_DAYS = 62;
@@ -18,12 +19,13 @@ type PunchRow = {
 
 /** Employees with punches between from and to (Manila dates, inclusive), sorted by store then name; days oldest first. */
 export async function loadTimeRecord(opts: { from: string; to: string; storeId?: string; employeeId?: string }): Promise<TimeRecordEmployee[]> {
+  await ensurePunchStore();
   const rows = await sql<PunchRow[]>`
     select p.employee_id::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, e.active, e.hired_on::text,
            p.punched_at, p.source, ds.name as device_store
     from punches p
     join employees e on e.id = p.employee_id join stores s on s.id = e.store_id
-    left join devices d on d.id = p.device_id left join stores ds on ds.id = d.store_id
+    left join devices d on d.id = p.device_id left join stores ds on ds.id = coalesce(p.store_id, d.store_id)
     where p.punched_at >= ${manilaTime(opts.from, "00:00")} and p.punched_at < ${manilaTime(opts.to, "00:00", 1)}
       ${opts.storeId ? sql`and e.store_id = ${opts.storeId}::uuid` : sql``}
       ${opts.employeeId ? sql`and p.employee_id = ${opts.employeeId}::uuid` : sql``}

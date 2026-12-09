@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { currentAccount } from "@/lib/accounts";
+import { ensurePunchStore } from "@/lib/punch-store-column";
 
 /** Delete a device. Punches it recorded are kept (attendance and payroll use them); they just lose the device link. */
 export async function deleteDevice(fd: FormData) {
@@ -19,4 +20,43 @@ export async function deleteDevice(fd: FormData) {
   });
   revalidatePath("/devices");
   redirect("/devices?msg=" + encodeURIComponent(serial ? `Device ${serial} deleted. Its punches were kept.` : "Device not found."));
+}
+
+/**
+ * Edit a device: move it to another store, rename its serial (network devices only) or set its model.
+ * Punches it already recorded keep the store they were made at; only new punches count for the new store.
+ */
+export async function editDevice(fd: FormData) {
+  const back = (m: string): never => redirect("/devices?msg=" + encodeURIComponent(m));
+  const me = await currentAccount();
+  if (!me || me.role !== "admin") back("Only admins can edit devices.");
+  const id = String(fd.get("id") ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(id)) redirect("/devices");
+  const storeId = String(fd.get("store_id") ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(storeId)) back("Not saved: pick a store.");
+  const model = String(fd.get("model") ?? "").trim().slice(0, 60) || null;
+  const serialIn = fd.get("serial");
+  const serial = serialIn == null ? null : String(serialIn).trim().toUpperCase();
+
+  await ensurePunchStore(); // stamp old punches with their store before the device moves
+  const result = await sql.begin(async (tx) => {
+    const [d] = await tx<{ serial_no: string; vendor: string | null; store_id: string }[]>`
+      select serial_no, vendor, store_id from devices where id = ${id} for update`;
+    if (!d) return "Not saved: device not found.";
+    const [s] = await tx<{ name: string }[]>`select name from stores where id = ${storeId} and active`;
+    if (!s) return "Not saved: that store is not active.";
+    let newSerial = d.serial_no;
+    if (serial != null && d.vendor !== "kiosk" && serial !== d.serial_no) {
+      if (!/^[A-Z0-9-]{4,40}$/.test(serial)) return "Not saved: enter the serial number shown on the device.";
+      const [taken] = await tx`select 1 from devices where serial_no = ${serial} and id <> ${id}`;
+      if (taken) return `Not saved: another device already uses serial ${serial}.`;
+      newSerial = serial;
+    }
+    await tx`update punches p set store_id = ${d.store_id} where p.device_id = ${id} and p.store_id is null`;
+    await tx`update devices set store_id = ${storeId}, serial_no = ${newSerial}, model = ${model} where id = ${id}`;
+    const moved = d.store_id !== storeId;
+    return `Device ${newSerial} saved.${moved ? ` It now belongs to ${s.name}; punches it already recorded stay with their old store.` : ""}`;
+  });
+  revalidatePath("/devices");
+  back(result);
 }

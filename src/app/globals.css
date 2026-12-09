@@ -414,3 +414,8 @@ button.link-btn { background: none; border: 0; padding: 0; margin-top: 2px; colo
 .time-record td.day-pay .pay-part { font-size: 11px; color: var(--muted); line-height: 1.3; }
 .access-table th.check, .access-table td.check { width: 90px; text-align: center; }
 .plain-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.device-edit { display: grid; gap: 8px; text-align: left; min-width: 240px; }
+.device-edit label { display: grid; gap: 2px; font-size: 13px; }
+.device-edit .muted { font-size: 12px; margin: 0; max-width: 260px; }
+.device-edit .muted { white-space: normal; }
+.row-actions:has(.device-edit) { flex-direction: column; align-items: flex-end; }

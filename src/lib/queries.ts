@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import { ensurePunchStore } from "./punch-store-column";
 import { liveStatus, type BoardEmployee, type BoardRow } from "./board";
 import { autoMatchCandidates } from "./attendance-settings";
 import { manilaDate } from "./attendance";
@@ -22,6 +23,7 @@ const hhmm = (t: string) => t.slice(0, 5);
 
 /** Load every active employee with their shift and recent punches, and compute live status. */
 export async function loadBoard(now = new Date(), storeId?: string) {
+  await ensurePunchStore();
   const today = manilaDate(now);
   const stores = await sql<{ id: string; code: string; name: string; area: string | null; grace_minutes: number }[]>`
     select id, code, name, area, grace_minutes from stores where active order by name`;
@@ -36,7 +38,7 @@ export async function loadBoard(now = new Date(), storeId?: string) {
   const since = new Date(now.getTime() - 36 * 3600_000);
   const punches = ids.length
     ? await sql<{ employee_id: string; punched_at: Date; store_id: string | null }[]>`
-        select p.employee_id, p.punched_at, d.store_id from punches p left join devices d on d.id = p.device_id
+        select p.employee_id, p.punched_at, coalesce(p.store_id, d.store_id) as store_id from punches p left join devices d on d.id = p.device_id
         where p.employee_id = any(${ids}::uuid[]) and p.punched_at >= ${since} and p.punched_at <= ${now}
         order by p.punched_at`
     : [];

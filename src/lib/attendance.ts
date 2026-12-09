@@ -53,15 +53,33 @@ export function shiftBounds(date: string, shift: Shift): { start: Date; end: Dat
   return { start, end };
 }
 
+/** Punches this many minutes or less after the last kept punch are repeats (a double tap, or a retry after "please try again"). */
+export const REPEAT_PUNCH_MINUTES = 3;
+
 /**
- * Punches that belong to a shift: from 4h before shift start up to 8h after shift end.
+ * Sorted punches with repeats left out: a punch within REPEAT_PUNCH_MINUTES of the last kept punch is dropped,
+ * so a double tap is one punch. The first punch of each burst is the one kept.
+ */
+export function dropRepeatPunches(punches: Date[], windowMinutes = REPEAT_PUNCH_MINUTES): Date[] {
+  const sorted = [...punches].sort((a, b) => a.getTime() - b.getTime());
+  const kept: Date[] = [];
+  for (const p of sorted) {
+    const last = kept[kept.length - 1];
+    if (last && p.getTime() - last.getTime() <= windowMinutes * MIN) continue;
+    kept.push(p);
+  }
+  return kept;
+}
+
+/**
+ * Punches that belong to a shift, sorted, repeats left out: from 4h before shift start up to 8h after shift end.
  * Lets overnight shifts and late OT stay on the right business day.
  */
 export function punchesForShift(date: string, shift: Shift, punches: Date[]): Date[] {
   const { start, end } = shiftBounds(date, shift);
   const from = start.getTime() - 4 * 60 * MIN;
   const to = end.getTime() + 8 * 60 * MIN;
-  return punches.filter((p) => p.getTime() >= from && p.getTime() <= to);
+  return dropRepeatPunches(punches.filter((p) => p.getTime() >= from && p.getTime() <= to));
 }
 
 const minutes = (a: Date, b: Date) => Math.floor((b.getTime() - a.getTime()) / MIN);
@@ -106,6 +124,7 @@ export function computeDay(
   };
   const sorted = punchesForShift(date, shift, punches).sort((x, y) => x.getTime() - y.getTime());
   if (sorted.length === 0) return base;
+  // Pay uses only the first punch (time in) and the last (time out); punches in between are not read as breaks.
   const timeIn = sorted[0];
   if (sorted.length === 1) return { ...base, status: "incomplete", timeIn };
   const timeOut = sorted[sorted.length - 1];

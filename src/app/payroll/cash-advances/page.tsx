@@ -31,7 +31,7 @@ async function add(formData: FormData) {
   const me = await currentAccount();
   if (!me) back("Not added: sign in again.", true);
   await ensureCashAdvanceApproval();
-  // Role Access: without "Approved/Reject CA" the new advance waits for someone who has it.
+  // Role Access: without "Approve/Reject CA" the new advance waits for someone who has it.
   const approved = await can(me, "ca.decide");
   const ids = [...new Set(formData.getAll("employee_id").map(String).filter((x) => UUID.test(x)))];
   // Several mode: each employee may have their own amount ("amt:<id>") and installment ("inst:<id>"); empty boxes use the main fields.
@@ -66,7 +66,7 @@ async function add(formData: FormData) {
     : `Added cash advances for ${emps.length} employees (${peso(total)} in total).${wait.replace("It waits", "They wait")}`);
 }
 
-/** Approve or reject a pending cash advance (Role Access "Approved/Reject CA", checked here on the server). */
+/** Approve or reject a pending cash advance (Role Access "Approve/Reject CA", checked here on the server). */
 async function decideAdvance(formData: FormData) {
   "use server";
   const me = await currentAccount();

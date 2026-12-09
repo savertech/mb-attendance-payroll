@@ -32,7 +32,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 async function decide(formData: FormData) {
   "use server";
-  // Role Access "Approved/Reject Overtime", checked on the server too.
+  // Role Access "Approve/Reject Overtime", checked on the server too.
   if (!(await can(await currentAccount(), "overtime.decide"))) redirect(backTo(formData, "Not changed: your account is not allowed to approve or reject overtime."));
   let decision: string;
   let keys: string[];
@@ -87,10 +87,10 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
   await ensureSeparationDates();
   await ensureOvertimeRates();
   // OT shows up here after a payroll compute fills attendance_days (claimable = time past shift end).
-  const rows = await sql<{ employee_id: string; work_date: string; name: string; employee_no: string; store: string; time_out: Date | null; claimable: number; status: string | null; approved: number | null; ot_name: string | null; ot_unit: "hour" | "30min" | null; ot_amount: string | null }[]>`
+  const rows = await sql<{ employee_id: string; work_date: string; name: string; employee_no: string; store: string; time_out: Date | null; claimable: number; status: string | null; approved: number | null; ot_name: string | null; ot_unit: "hour" | "30min" | null; ot_amount: string | null; rate_name: string | null }[]>`
     select a.employee_id, a.work_date::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, a.time_out,
            a.overtime_claimable_minutes as claimable, r.status, r.minutes as approved,
-           eo.name as ot_name, eo.unit as ot_unit, eo.amount::text as ot_amount
+           eo.name as ot_name, eo.unit as ot_unit, eo.amount::text as ot_amount, epr.name as rate_name
     from attendance_days a join employees e on e.id = a.employee_id join stores s on s.id = a.store_id
     ${sql.unsafe(EMPLOYEE_OT_JOIN)}
     left join overtime_requests r on r.employee_id = a.employee_id and r.work_date = a.work_date
@@ -152,7 +152,7 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
                     <td className="num" title={r.ot_unit ? `${r.ot_name}: ${peso(Number(r.ot_amount))} ${OT_UNIT_LABEL[r.ot_unit]}` : "No overtime rate set"}>
                       {(() => {
                         const rate = r.ot_unit ? { unit: r.ot_unit, amount: Number(r.ot_amount) } : null;
-                        if (!rate) return <span className="muted">No overtime rate</span>;
+                        if (!rate) return <span className="muted">No overtime rate<div className="small-note">{r.rate_name ? `Rate type "${r.rate_name}" has none linked` : "Custom rate: none picked on profile"}</div></span>;
                         if (r.status === "approved") return peso(overtimePayFor(r.approved ?? 0, rate));
                         if (r.status === "rejected") return <span className="muted">—</span>;
                         return <span className="muted">{peso(overtimePayFor(r.claimable, rate))} if all approved</span>;

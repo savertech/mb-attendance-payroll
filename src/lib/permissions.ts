@@ -5,8 +5,8 @@ import type { Account, Role } from "./accounts";
 
 export const PERMISSIONS = [
   { key: "ca.delete", label: "Delete CA", hint: "Delete a cash advance on Payroll → Cash advances.", defaultRoles: ["admin"] },
-  { key: "overtime.decide", label: "Approved/Reject Overtime", hint: "Approve or reject on Payroll → Overtime.", defaultRoles: ["admin", "user"] },
-  { key: "ca.decide", label: "Approved/Reject CA", hint: "Approve or reject new cash advances. Without it, a cash advance this account adds waits for approval.", defaultRoles: ["admin", "user"] },
+  { key: "overtime.decide", label: "Approve/Reject Overtime", hint: "Approve or reject on Payroll → Overtime.", defaultRoles: ["admin", "user"] },
+  { key: "ca.decide", label: "Approve/Reject CA", hint: "Approve or reject new cash advances. Without it, a cash advance this account adds waits for approval.", defaultRoles: ["admin", "user"] },
 ] as const satisfies readonly { key: string; label: string; hint: string; defaultRoles: readonly Role[] }[];
 
 export type PermissionKey = (typeof PERMISSIONS)[number]["key"];

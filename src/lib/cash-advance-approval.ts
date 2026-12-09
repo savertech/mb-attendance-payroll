@@ -1,4 +1,4 @@
-// Cash advance approval (Role Access "Approved/Reject CA"): status 'pending' until approved ('active') or 'rejected'.
+// Cash advance approval (Role Access "Approve/Reject CA"): status 'pending' until approved ('active') or 'rejected'.
 import { sql } from "./db";
 
 const g = globalThis as unknown as { __caApprovalSetup?: Promise<unknown> };

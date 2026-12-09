@@ -10,7 +10,7 @@ create table if not exists account_permissions (
 );
 alter table account_permissions enable row level security;
 
--- Cash advances added by an account without "Approved/Reject CA" wait as 'pending' until approved ('active') or 'rejected'.
+-- Cash advances added by an account without "Approve/Reject CA" wait as 'pending' until approved ('active') or 'rejected'.
 alter table cash_advances drop constraint if exists cash_advances_status_check;
 alter table cash_advances add constraint cash_advances_status_check check (status in ('pending','active','paid','cancelled','rejected'));
 alter table cash_advances add column if not exists decided_by uuid references accounts(id) on delete set null;

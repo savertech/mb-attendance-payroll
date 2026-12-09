@@ -19,6 +19,8 @@ export async function saveEmployee(prev: SaveState | null, fd: FormData): Promis
   const fail = (error: string): SaveState => ({ error, values, n: (prev?.n ?? 0) + 1 });
   const me = await currentAccount();
   if (!me) return fail("Your session expired. Sign in again.");
+  // Role Access "Edit Employees Details": adding a new employee is always allowed, changing a saved one is not.
+  if (typeof values.id === "string" && values.id && !(await can(me, "employees.edit"))) return fail("Not saved: your account can't edit employee details.");
   // Rate type: a rate from Settings → Rates sets the basis and amount (taken from the database, not the form);
   // a custom choice keeps the amount typed in.
   await ensurePayRates();
@@ -141,6 +143,7 @@ export async function setEmploymentStatus(fd: FormData) {
     u.searchParams.set("msg", msg);
     redirect(u.pathname + u.search);
   };
+  if (!(await can(me, "employees.edit"))) to("Not changed: your account can't edit employee details.");
   if (!ids.length) to("Tick the employees to update first.");
   if (st !== "" && !(await loadEmploymentStatuses()).includes(st)) to("Choose an employment status.");
   await ensureEmploymentStatusColumn();

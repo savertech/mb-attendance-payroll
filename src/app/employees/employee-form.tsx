@@ -7,7 +7,7 @@ import { OT_UNIT_LABEL } from "@/lib/rate-labels";
 
 interface Opt { id: string; name: string }
 
-export function EmployeeForm({ initial, stores, shifts, statuses, rates, otRates, id, allowCustom = true }: { initial: FormValues; stores: Opt[]; shifts: Opt[]; statuses: string[]; rates: PayRate[]; otRates: OvertimeRateRow[]; id?: string; allowCustom?: boolean }) {
+export function EmployeeForm({ initial, stores, shifts, statuses, rates, otRates, id, allowCustom = true, readOnly = false }: { initial: FormValues; stores: Opt[]; shifts: Opt[]; statuses: string[]; rates: PayRate[]; otRates: OvertimeRateRow[]; id?: string; allowCustom?: boolean; readOnly?: boolean }) {
   const [state, action, pending] = useActionState(saveEmployee, null);
   const v = state?.values ?? initial;
   const val = (k: string) => (typeof v[k] === "string" ? (v[k] as string) : "");
@@ -20,6 +20,8 @@ export function EmployeeForm({ initial, stores, shifts, statuses, rates, otRates
     <form action={action} key={state?.n ?? 0} className="emp-form">
       {id && <input type="hidden" name="id" value={id} />}
       {state?.error && <p className="notice error">{state.error}</p>}
+      {readOnly && <p className="notice">Read only: your account can&apos;t edit employee details (Settings → Accounts → Role Access).</p>}
+      <fieldset disabled={readOnly} className="plain-fieldset">
 
       <fieldset className="card">
         <legend>Personal</legend>
@@ -95,7 +97,8 @@ export function EmployeeForm({ initial, stores, shifts, statuses, rates, otRates
         <textarea name="notes" defaultValue={val("notes")} rows={3} />
       </fieldset>
 
-      <div className="toolbar"><button type="submit" disabled={pending}>{pending ? "Saving…" : id ? "Save changes" : "Add employee"}</button></div>
+      </fieldset>
+      {!readOnly && <div className="toolbar"><button type="submit" disabled={pending}>{pending ? "Saving…" : id ? "Save changes" : "Add employee"}</button></div>}
     </form>
   );
 }

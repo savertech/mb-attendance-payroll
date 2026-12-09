@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { sql } from "@/lib/db";
 import { fmtTime, peso } from "../../../../format";
+import type { DayPay } from "@/lib/payroll";
 import { PrintButton } from "./print-button";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +32,27 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
     where employee_id = ${employeeId} and work_date between ${i.period_start}::date and ${i.period_end}::date
     order by work_date`;
   const sumDays = (k: "regular_minutes" | "late_minutes" | "undertime_minutes" | "overtime_approved_minutes") => days.reduce((a, d) => a + d[k], 0);
-  const details = i.details as unknown as { otherDeductions?: { label: string; amount: number; remarks?: string }[] };
+  const details = i.details as unknown as { otherDeductions?: { label: string; amount: number; remarks?: string }[]; days?: DayPay[] };
+  // Per-day gross pay, saved when the payroll was computed. Older payrolls don't have it until recomputed.
+  const dayPay = details.days ? new Map(details.days.map((d) => [d.date, d])) : null;
+  const payCell = (date: string) => {
+    if (!dayPay) return <td className="num muted">—</td>;
+    const x = dayPay.get(date);
+    if (!x) return <td className="num">—</td>;
+    const part = (label: string, v: number, neg = false) =>
+      v ? <div key={label} className="pay-part">{label} {neg ? `(${peso(v)})` : peso(v)}</div> : null;
+    return (
+      <td className="num day-pay">
+        <b>{peso(x.gross)}</b>
+        {part("Basic", x.basic)}
+        {part("Late/UT", x.lateUt, true)}
+        {part("Premium", x.premium)}
+        {part("Holiday", x.holiday)}
+        {part("OT", x.overtime)}
+        {part("Night diff", x.nightDiff)}
+      </td>
+    );
+  };
   const n = (k: string) => Number(i[k]);
   const line = (label: string, v: number, neg = false) =>
     v ? <tr key={label}><td>{label}</td><td className="num">{neg ? `(${peso(v)})` : peso(v)}</td></tr> : null;
@@ -95,7 +116,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
           {days.length === 0 ? <p className="muted">No time records for this cut-off. Recompute the payroll to fill them in.</p> : (
             <table>
               <thead>
-                <tr><th>Date</th><th>Status</th><th>Time in</th><th>Time out</th><th className="num">Hours</th><th className="num">Late</th><th className="num">Undertime</th><th className="num">OT</th></tr>
+                <tr><th>Date</th><th>Status</th><th>Time in</th><th>Time out</th><th className="num">Hours</th><th className="num">Late</th><th className="num">Undertime</th><th className="num">OT</th><th className="num">Gross pay</th></tr>
               </thead>
               <tbody>
                 {days.map((d) => (
@@ -108,6 +129,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
                     <td className="num">{d.late_minutes ? `${d.late_minutes}m` : "—"}</td>
                     <td className="num">{d.undertime_minutes ? `${d.undertime_minutes}m` : "—"}</td>
                     <td className="num">{hm(d.overtime_approved_minutes)}</td>
+                    {payCell(d.work_date)}
                   </tr>
                 ))}
               </tbody>
@@ -118,10 +140,12 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
                   <td className="num">{sumDays("late_minutes") ? `${sumDays("late_minutes")}m` : "—"}</td>
                   <td className="num">{sumDays("undertime_minutes") ? `${sumDays("undertime_minutes")}m` : "—"}</td>
                   <td className="num">{hm(sumDays("overtime_approved_minutes"))}</td>
+                  <td className="num">{peso(n("gross_pay"))}</td>
                 </tr>
               </tfoot>
             </table>
           )}
+          {days.length > 0 && !dayPay && <p className="muted small-note no-print">Recompute this payroll to see the gross pay for each day.</p>}
         </section>
         <div className="sign"><div>Received by</div><div>Date</div></div>
       </article>

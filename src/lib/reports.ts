@@ -80,10 +80,10 @@ export async function undertimeOvertime(from: string, to: string, storeId?: stri
       const d = computeDay(date, shift, mine, { graceMinutes: e.grace_minutes, minOvertimeMinutes: e.min_overtime_minutes }, Infinity);
       if (d.status !== "present") continue;
       row.daysWorked++;
-      // On a day off there is no late or undertime; all time worked is rest-day work, not overtime past a shift.
-      const late = off ? 0 : d.lateMinutes;
-      const ut = off ? 0 : d.undertimeMinutes;
-      const otMin = off ? 0 : d.overtimeClaimableMinutes;
+      // A worked day off is measured against the usual shift, like payroll: late, undertime and overtime all apply.
+      const late = d.lateMinutes;
+      const ut = d.undertimeMinutes;
+      const otMin = d.overtimeClaimableMinutes;
       const req = ot.find((o) => o.employee_id === e.id && o.work_date === date);
       const status = otMin > 0 ? (req?.status ?? "pending") : null;
       const approved = status === "approved" ? Math.min(otMin, req!.minutes) : 0;

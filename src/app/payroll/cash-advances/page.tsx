@@ -17,6 +17,8 @@ import { ensureCashAdvanceOverride } from "@/lib/cash-advance-override";
 import { loadCutoffRules } from "@/lib/cutoff-settings";
 import { cutoffFor, cutoffLabel } from "@/lib/deductions";
 import { runPayroll } from "@/lib/payroll-run";
+import { can, permissionsFor } from "@/lib/permissions";
+import { ensureCashAdvanceApproval } from "@/lib/cash-advance-approval";
 
 const PAGE = "/payroll/cash-advances";
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -26,6 +28,11 @@ export const dynamic = "force-dynamic";
 
 async function add(formData: FormData) {
   "use server";
+  const me = await currentAccount();
+  if (!me) back("Not added: sign in again.", true);
+  await ensureCashAdvanceApproval();
+  // Role Access: without "Approved/Reject CA" the new advance waits for someone who has it.
+  const approved = await can(me, "ca.decide");
   const ids = [...new Set(formData.getAll("employee_id").map(String).filter((x) => UUID.test(x)))];
   // Several mode: each employee may have their own amount ("amt:<id>") and installment ("inst:<id>"); empty boxes use the main fields.
   const num = (k: string) => { const raw = String(formData.get(k) ?? "").trim(); if (raw === "") return null; const n = Math.round(Number(raw) * 100) / 100; return n > 0 ? n : NaN; };
@@ -48,13 +55,35 @@ async function add(formData: FormData) {
   }
   const note = String(formData.get("note") ?? "").trim().slice(0, 300) || null;
   const granted_on = manilaDate(new Date());
-  const rows = each.map((x) => ({ employee_id: x.id, granted_on, amount: x.amount!, installment: Math.min(x.installment!, x.amount!), balance: x.amount!, note }));
-  await sql`insert into cash_advances ${sql(rows, "employee_id", "granted_on", "amount", "installment", "balance", "note")}`;
+  const status = approved ? "active" : "pending";
+  const rows = each.map((x) => ({ employee_id: x.id, granted_on, amount: x.amount!, installment: Math.min(x.installment!, x.amount!), balance: x.amount!, note, status }));
+  await sql`insert into cash_advances ${sql(rows, "employee_id", "granted_on", "amount", "installment", "balance", "note", "status")}`;
   revalidatePath(PAGE);
   const total = rows.reduce((t, r) => t + r.amount, 0);
+  const wait = approved ? "" : " It waits for approval before payroll deducts it.";
   back(emps.length === 1
-    ? `Added a ${peso(rows[0].amount)} cash advance for ${emps[0].name}.`
-    : `Added cash advances for ${emps.length} employees (${peso(total)} in total).`);
+    ? `Added a ${peso(rows[0].amount)} cash advance for ${emps[0].name}.${wait}`
+    : `Added cash advances for ${emps.length} employees (${peso(total)} in total).${wait.replace("It waits", "They wait")}`);
+}
+
+/** Approve or reject a pending cash advance (Role Access "Approved/Reject CA", checked here on the server). */
+async function decideAdvance(formData: FormData) {
+  "use server";
+  const me = await currentAccount();
+  if (!(await can(me, "ca.decide"))) back("Not changed: your account is not allowed to approve or reject cash advances.", true);
+  await ensureCashAdvanceApproval();
+  const id = String(formData.get("id") ?? "");
+  const approve = String(formData.get("decision")) === "approve";
+  if (!UUID.test(id)) back("Cash advance not found.", true);
+  const [c] = await sql<{ name: string; amount: string }[]>`
+    update cash_advances c set status = ${approve ? "active" : "rejected"}, decided_by = ${me!.id}, decided_at = now()
+    from employees e where e.id = c.employee_id and c.id = ${id} and c.status = 'pending'
+    returning e.first_name || ' ' || e.last_name as name, c.amount::text`;
+  if (!c) back("Not changed: that cash advance is no longer waiting for approval.", true);
+  revalidatePath(PAGE);
+  back(approve
+    ? `Approved ${c.name}'s ${peso(Number(c.amount))} cash advance. Recompute any draft payroll to deduct it.`
+    : `Rejected ${c.name}'s ${peso(Number(c.amount))} cash advance.`);
 }
 
 /**
@@ -64,7 +93,7 @@ async function add(formData: FormData) {
 async function remove(formData: FormData) {
   "use server";
   const me = await currentAccount();
-  if (!me || me.role !== "admin") back("Not deleted: only admins can delete cash advances.", true);
+  if (!(await can(me, "ca.delete"))) back("Not deleted: your account is not allowed to delete cash advances.", true);
   const id = String(formData.get("id") ?? "");
   if (!UUID.test(id)) back("Not deleted: cash advance not found.", true);
   const [c] = await sql<{ name: string; amount: string; paid: number; periods: string | null }[]>`
@@ -139,7 +168,9 @@ async function cancel(formData: FormData) {
 
 export default async function CashAdvances({ searchParams }: { searchParams: Promise<{ msg?: string; err?: string; from?: string; to?: string }> }) {
   const q = await searchParams;
-  const isAdmin = (await currentAccount())?.role === "admin";
+  const me = await currentAccount();
+  const isAdmin = me?.role === "admin";
+  const [perms] = await Promise.all([permissionsFor(me), ensureCashAdvanceApproval()]);
   // Optional Granted date range filter for the list.
   const isDay = (v?: string) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? "") && !Number.isNaN(Date.parse(v!));
   let from = isDay(q.from) ? q.from! : "", to = isDay(q.to) ? q.to! : "";
@@ -159,7 +190,7 @@ export default async function CashAdvances({ searchParams }: { searchParams: Pro
            c.installment::text, c.next_installment::text, c.next_installment_cutoff::text, c.balance::text, c.status, c.note
     from cash_advances c join employees e on e.id = c.employee_id join stores s on s.id = e.store_id
     where true ${from ? sql`and c.granted_on >= ${from}::date` : sql``} ${to ? sql`and c.granted_on <= ${to}::date` : sql``}
-    order by (c.status = 'active') desc, c.granted_on desc`;
+    order by (c.status = 'pending') desc, (c.status = 'active') desc, c.granted_on desc`;
   return (
     <>
       <p className="muted">Cash advances with an installment per cutoff. Installments are deducted each cutoff and applied when payroll is finalized.</p>
@@ -207,7 +238,19 @@ export default async function CashAdvances({ searchParams }: { searchParams: Pro
                 <td>
                   <div className="row-actions">
                     {r.status === "active" && <form action={cancel}><input type="hidden" name="id" value={r.id} /><button className="secondary small-btn" type="submit">Cancel</button></form>}
-                    {isAdmin && <DeleteAdvance action={remove} id={r.id} label={`${r.name}'s ${peso(Number(r.amount))} cash advance`} />}
+                    {r.status === "pending" && perms["ca.decide"] && (
+                      <>
+                        <form action={decideAdvance}>
+                          <input type="hidden" name="id" value={r.id} /><input type="hidden" name="decision" value="approve" />
+                          <button className="small-btn" type="submit">Approve</button>
+                        </form>
+                        <form action={decideAdvance}>
+                          <input type="hidden" name="id" value={r.id} /><input type="hidden" name="decision" value="reject" />
+                          <button className="secondary small-btn" type="submit">Reject</button>
+                        </form>
+                      </>
+                    )}
+                    {perms["ca.delete"] && <DeleteAdvance action={remove} id={r.id} label={`${r.name}'s ${peso(Number(r.amount))} cash advance`} />}
                   </div>
                 </td>
               </tr>

@@ -36,7 +36,7 @@ export default async function CaPerCutoff({ searchParams }: { searchParams: Prom
         ${store ? sql`and e.store_id = ${store}` : sql``}
       order by c.granted_on, s.name, e.last_name, e.first_name`,
   ]);
-  const counted = rows.filter((r) => r.status !== "cancelled");
+  const counted = rows.filter((r) => r.status === "active" || r.status === "paid");
   const total = counted.reduce((t, r) => t + Number(r.amount), 0);
   const perCutoff = counted.reduce((t, r) => t + Number(r.installment), 0);
   const cancelled = rows.length - counted.length;
@@ -62,7 +62,7 @@ export default async function CaPerCutoff({ searchParams }: { searchParams: Prom
       <h2 className="report-title">New Cash Advances · {storeName} · {cutoffLabel(view)}</h2>
       <p className="muted">
         Cash advances granted from {shortDate(view.start)} to {shortDate(view.end)}.
-        {cancelled > 0 && ` ${cancelled} cancelled ${cancelled === 1 ? "advance is" : "advances are"} listed but not counted in the totals.`}
+        {cancelled > 0 && ` ${cancelled} cancelled, rejected or pending ${cancelled === 1 ? "advance is" : "advances are"} listed but not counted in the totals.`}
       </p>
       <section className="kpis">
         <div className="kpi"><span>New cash advances</span><b>{counted.length}</b></div>
@@ -75,7 +75,7 @@ export default async function CaPerCutoff({ searchParams }: { searchParams: Prom
           <tbody>
             {rows.length === 0 && <tr><td colSpan={8} className="muted">No cash advances were granted in this cut-off.</td></tr>}
             {rows.map((r) => (
-              <tr key={r.id} className={r.status === "cancelled" ? "inactive" : undefined}>
+              <tr key={r.id} className={r.status === "active" || r.status === "paid" ? undefined : "inactive"}>
                 <td>{shortDate(r.granted_on)}</td>
                 <td>{r.name} <span className="muted">{r.employee_no}</span></td>
                 <td>{r.store}</td>

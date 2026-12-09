@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { createAccount, currentAccount, MIN_PASSWORD, parseRole, resetPassword, setActive, setRole } from "@/lib/accounts";
 import { fmtTime } from "../../format";
+import { isPermissionKey, loadOverrides, PERMISSIONS, roleDefault, saveOverrides, type Override, type PermissionKey } from "@/lib/permissions";
+import { AccessTable, AccountPicker } from "./role-access";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +14,9 @@ async function requireAdmin() {
   return me;
 }
 
-const back = (msg: string, isError = false) => redirect(`/settings/accounts?${isError ? "error" : "msg"}=${encodeURIComponent(msg)}`);
+const back = (msg: string, isError = false, access?: string): never =>
+  redirect(`/settings/accounts?${isError ? "error" : "msg"}=${encodeURIComponent(msg)}${access ? `&access=${access}#role-access` : ""}`);
+const ROLE_NAMES: Record<string, string> = { admin: "Admin", user: "User", supervisor: "Scheduling supervisor" };
 
 async function run(fn: () => Promise<unknown>, ok: string) {
   try {
@@ -55,7 +59,26 @@ async function role(formData: FormData) {
   await run(() => setRole(me, String(formData.get("id")), parseRole(formData.get("role")), formData.getAll("store_ids").map(String)), "Role updated.");
 }
 
-export default async function Accounts({ searchParams }: { searchParams: Promise<{ msg?: string; error?: string }> }) {
+async function saveAccess(formData: FormData) {
+  "use server";
+  const me = await requireAdmin();
+  const id = String(formData.get("id") ?? "");
+  const [a] = /^[0-9a-f-]{36}$/i.test(id) ? await sql<{ username: string }[]>`select username from accounts where id = ${id}` : [];
+  if (!a) back("Role Access not saved: account not found.", true);
+  const values: Partial<Record<PermissionKey, Override>> = {};
+  for (const [k, v] of formData.entries()) {
+    const key = k.startsWith("perm:") ? k.slice(5) : "";
+    if (isPermissionKey(key)) values[key] = v === "allow" || v === "deny" ? v : null;
+  }
+  try {
+    await saveOverrides(id, values, me.id);
+  } catch (e) {
+    back(e instanceof Error ? e.message : "Role Access not saved.", true, id);
+  }
+  back(`Role Access saved for ${a.username}.`, false, id);
+}
+
+export default async function Accounts({ searchParams }: { searchParams: Promise<{ msg?: string; error?: string; access?: string }> }) {
   const me = await requireAdmin();
   const sp = await searchParams;
   const stores = await sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`;
@@ -70,6 +93,9 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
   const rows = await sql<{ id: string; username: string; display_name: string; role: string; active: boolean; must_change_password: boolean; last_login_at: Date | null; locked_until: Date | null }[]>`
     select id, username, display_name, role, active, must_change_password, last_login_at, locked_until
     from accounts order by active desc, lower(username)`;
+  const accessAccount = rows.find((r) => r.id === sp.access) ?? rows.find((r) => r.active && r.id !== me.id) ?? rows[0];
+  const overrides = accessAccount ? await loadOverrides(accessAccount.id) : {};
+  const accessRole = parseRole(accessAccount?.role);
   return (
     <>
       <p className="muted">Admins manage accounts. Users can do everything else. Scheduling supervisors can only build schedules for their stores (hold Ctrl to pick several).</p>
@@ -131,6 +157,23 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
           </tbody>
         </table>
       </div>
+      {accessAccount && (
+        <section className="card stack" id="role-access">
+          <h2>Role Access</h2>
+          <p className="muted">Allow or Deny a permission for one account. Tick neither to keep what the account&apos;s role gives. Deny also applies to admins.</p>
+          <div className="toolbar">
+            <AccountPicker selected={accessAccount.id} accounts={rows.map((r) => ({ id: r.id, label: `${r.display_name} (${r.username}) · ${ROLE_NAMES[r.role] ?? r.role}${r.active ? "" : " · disabled"}` }))} />
+          </div>
+          <form action={saveAccess} className="stack" key={accessAccount.id}>
+            <input type="hidden" name="id" value={accessAccount.id} />
+            <AccessTable
+              roleName={ROLE_NAMES[accessRole]}
+              rows={PERMISSIONS.map((p) => ({ key: p.key, label: p.label, hint: p.hint, value: overrides[p.key] ?? null, roleDefault: roleDefault(accessRole, p.key) }))}
+            />
+            <div><button type="submit">Save Role Access</button></div>
+          </form>
+        </section>
+      )}
     </>
   );
 }

@@ -24,7 +24,8 @@ interface Row {
 
 export default async function Deductions({ searchParams }: { searchParams: Promise<Search> }) {
   const q = await searchParams;
-  const canEdit = await can(await currentAccount(), "deductions.edit");
+  const me = await currentAccount();
+  const [canEdit, canPickCutoff] = await Promise.all([can(me, "deductions.edit"), can(me, "deductions.cutoff")]);
   const today = manilaDate(new Date());
   const [rules, opened] = await Promise.all([loadCutoffRules(), loadPayrollCutoffs()]);
   const current = currentCutoff(today, rules, opened);
@@ -100,8 +101,8 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
           </label>
           <label>Amount (₱)<input type="number" name="amount" min="0.01" step="0.01" className="small" /></label>
           <label>Cutoff
-            <select name="applies" defaultValue={defaultApplies}>
-              {options.map((o) => <option key={o.start} value={o.start}>{cutoffLabel(o)}{o.start === current.start ? " (current)" : ""}</option>)}
+            <select name="applies" defaultValue={canPickCutoff ? defaultApplies : current.start}>
+              {options.filter((o) => canPickCutoff || o.start === current.start).map((o) => <option key={o.start} value={o.start}>{cutoffLabel(o)}{o.start === current.start ? " (current)" : ""}</option>)}
             </select>
           </label>
           <label className="wide"><span>Remarks <span className="muted">(shown on the payslip)</span></span>

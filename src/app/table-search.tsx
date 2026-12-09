@@ -2,11 +2,11 @@
 import { useState } from "react";
 
 /** Type-to-filter box for the rows of a table: rows carry data-search with the text to match (name and ID). */
-export function TableSearch({ tableId, placeholder }: { tableId: string; placeholder: string }) {
+export function TableSearch({ tableId, placeholder, items = "tbody tr[data-search]" }: { tableId: string; placeholder: string; items?: string }) {
   const [shown, setShown] = useState<number | null>(null);
   const filter = (q: string) => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const rows = document.querySelectorAll<HTMLTableRowElement>(`#${tableId} tbody tr[data-search]`);
+    const rows = document.querySelectorAll<HTMLElement>(`#${tableId} ${items}`);
     let n = 0;
     rows.forEach((r) => {
       const hit = words.every((w) => (r.dataset.search ?? "").includes(w));

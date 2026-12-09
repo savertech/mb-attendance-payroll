@@ -22,7 +22,9 @@ type DayRow = {
 /** Payroll → Time Record: every punch per employee per day, middle punches included, repeats within 3 minutes hidden. */
 export default async function TimeRecord({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const rules = await loadCutoffRules();
-  const p = readParams(await searchParams, rules);
+  const sp = await searchParams;
+  const p = readParams(sp, rules);
+  const empId = /^[0-9a-f-]{36}$/i.test(sp.emp ?? "") ? sp.emp! : "";
   const days = Math.round((Date.parse(p.to) - Date.parse(p.from)) / 86_400_000) + 1;
   const tooLong = days > MAX_DAYS;
   const stores = await sql<{ id: string; name: string }[]>`select id::text, name from stores where active order by name`;
@@ -52,8 +54,16 @@ export default async function TimeRecord({ searchParams }: { searchParams: Promi
     };
   }).sort((a, b) => b.date.localeCompare(a.date) || a.store.localeCompare(b.store) || a.name.localeCompare(b.name));
 
+  // Main view: one button per employee with punches; clicking one shows that employee's days.
+  const people = [...new Map(list.map((r) => [r.key.split("|")[0], { id: r.key.split("|")[0], name: r.name, employeeNo: r.employeeNo, store: r.store }])).values()]
+    .map((x) => ({ ...x, days: list.filter((r) => r.key.startsWith(`${x.id}|`)).length }))
+    .sort((a, b) => a.store.localeCompare(b.store) || a.name.localeCompare(b.name));
+  const person = people.find((x) => x.id === empId) ?? null;
+  const mine = person ? list.filter((r) => r.key.startsWith(`${person.id}|`)).sort((a, b) => a.date.localeCompare(b.date)) : [];
+
   const { cur, prev } = cutoffs(rules);
-  const qs = (o: Partial<Record<string, string>>) => new URLSearchParams({ from: p.from, to: p.to, ...(p.store ? { store: p.store } : {}), ...o }).toString();
+  const qs = (o: Partial<Record<string, string>>) => new URLSearchParams({ from: p.from, to: p.to, ...(p.store ? { store: p.store } : {}), ...(empId ? { emp: empId } : {}), ...o }).toString();
+  const listQs = (o: Partial<Record<string, string>> = {}) => new URLSearchParams({ from: p.from, to: p.to, ...(p.store ? { store: p.store } : {}), ...o }).toString();
 
   return (
     <>
@@ -71,22 +81,43 @@ export default async function TimeRecord({ searchParams }: { searchParams: Promi
             {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
+        {empId && <input type="hidden" name="emp" value={empId} />}
         <button type="submit">Show</button>
         <Link className="button-secondary" href={`?${qs({ from: cur.start, to: cur.end })}`}>This cutoff</Link>
         <Link className="button-secondary" href={`?${qs({ from: prev.start, to: prev.end })}`}>Previous cutoff</Link>
       </form>
-      {tooLong ? <p className="notice error">Choose a range of {MAX_DAYS} days or less.</p> : (
+      {tooLong ? <p className="notice error">Choose a range of {MAX_DAYS} days or less.</p> : !person ? (
         <>
-          {list.length > 0 && <TableSearch key={qs({})} tableId="time-record" placeholder="Search employee name or ID" />}
+          {empId && <p className="notice error">This employee has no punches in the selected dates{p.store ? " and store" : ""}.</p>}
+          {people.length === 0 ? <p className="muted">No punches in this range.</p> : (
+            <>
+              <p className="muted">{people.length} {people.length === 1 ? "employee has" : "employees have"} punches in these dates. Click a name to see their time record.</p>
+              <TableSearch key={listQs()} tableId="time-record-names" items="a[data-search]" placeholder="Search employee name or ID" />
+              <div className="name-buttons" id="time-record-names">
+                {people.map((x) => (
+                  <Link key={x.id} className="button-secondary name-button" href={`?${listQs({ emp: x.id })}`} data-search={`${x.name} ${x.employeeNo}`.toLowerCase()}>
+                    <b>{x.name}</b> <span className="muted">{x.employeeNo}</span>
+                    <span className="muted name-button-sub">{x.store} · {x.days} {x.days === 1 ? "day" : "days"}</span>
+                  </Link>
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="toolbar no-print">
+            <Link className="button-secondary" href={`?${listQs()}`}>← All employees</Link>
+          </div>
+          <h2 className="report-title">{person.name} <span className="muted">{person.employeeNo}</span> · {person.store} · {fmtDate(p.from)} – {fmtDate(p.to)}</h2>
           <div className="table-wrap">
             <table className="report" id="time-record">
               <thead>
                 <tr><th>Date</th><th>Employee</th><th>Store</th><th>Punches</th><th className="num">Count</th><th>First punch</th><th>Last punch</th></tr>
               </thead>
               <tbody>
-                {list.length === 0 && <tr><td colSpan={7} className="muted">No punches in this range.</td></tr>}
-                {list.map((r) => (
-                  <tr key={r.key} data-search={`${r.name} ${r.employeeNo}`.toLowerCase()}>
+                {mine.map((r) => (
+                  <tr key={r.key}>
                     <td>{fmtDate(r.date)}</td>
                     <td>{r.name} <span className="muted">{r.employeeNo}</span></td>
                     <td>{r.store}</td>

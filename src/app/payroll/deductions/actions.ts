@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { currentAccount } from "@/lib/accounts";
 import { can } from "@/lib/permissions";
-import { cutoffByStart, cutoffLabel } from "@/lib/deductions";
+import { currentCutoff, cutoffByStart, cutoffLabel } from "@/lib/deductions";
+import { manilaDate } from "@/lib/attendance";
 import { loadCutoffRules, loadPayrollCutoffs } from "@/lib/cutoff-settings";
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -65,6 +66,11 @@ export async function addDeduction(fd: FormData) {
       : `Not added: no amount for ${names.length <= 3 ? names.map((n) => n.name).join(", ") : `${names.length} employees`}. Type their amount or fill in the Amount box.`, true);
   }
   if (!period) back(fd, "Pick the cutoff it applies to.", true);
+  // Role Access "Change Deduction Cutoff": without it, only the current cutoff (checked here, not just in the form).
+  if (!(await can(me, "deductions.cutoff"))) {
+    const current = currentCutoff(manilaDate(new Date()), await loadCutoffRules(), await loadPayrollCutoffs());
+    if (period.start !== current.start) back(fd, `Not added: your account can only add deductions to the current cutoff (${cutoffLabel(current)}).`, true);
+  }
   if (!recurring && (await locked(period.start))) {
     back(fd, `Payroll for ${cutoffLabel(period)} is already finalized. Pick a later cutoff, or have an admin reopen that payroll first.`, true);
   }

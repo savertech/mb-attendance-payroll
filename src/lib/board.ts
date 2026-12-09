@@ -1,5 +1,5 @@
 // Live "who is on duty" status for the dashboard. Pure logic; data comes from src/lib/queries.ts.
-import { manilaDate, matchShift, punchesForShift, shiftBounds, type Shift } from "./attendance";
+import { dropRepeatPunches, manilaDate, matchShift, punchesForShift, shiftBounds, type Shift } from "./attendance";
 
 export type LiveStatus = "on_duty" | "clocked_out" | "late_not_in" | "absent" | "scheduled" | "day_off";
 
@@ -65,7 +65,7 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
   if (!shift) {
     const offLabel = e.shift || e.schedule?.[date] === null ? "Day off" : "No shift";
     // Someone with no shift (or on a day off) who clocked in today is still at work: count them.
-    const ps = e.punches.filter((p) => p <= now && manilaDate(p) === today).sort((a, b) => a.getTime() - b.getTime());
+    const ps = dropRepeatPunches(e.punches.filter((p) => p <= now && manilaDate(p) === today));
     if (ps.length === 0) return { ...base, shiftName: null, status: "day_off", businessDate: date, shiftLabel: offLabel };
     const onDuty = ps.length % 2 === 1;
     return { ...base, shiftName: null, status: onDuty ? "on_duty" : "clocked_out", businessDate: today, shiftLabel: offLabel, timeIn: ps[0], timeOut: onDuty ? null : ps[ps.length - 1] };

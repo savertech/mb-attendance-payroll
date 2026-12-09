@@ -20,6 +20,10 @@ describe("liveStatus", () => {
     expect(r).toMatchObject({ status: "on_duty", lateMinutes: 25 });
     expect(liveStatus(emp({ punches: [t("07:58"), t("17:02")] }), t("18:00")).status).toBe("clocked_out");
   });
+  it("a double tap at clock-in still shows on duty", () => {
+    expect(liveStatus(emp({ punches: [t("07:58"), t("07:59")] }), t("10:00")).status).toBe("on_duty");
+    expect(liveStatus(emp({ shift: null, punches: [t("07:58"), t("08:00")] }), t("10:00")).status).toBe("on_duty");
+  });
   it("rest day and override day off", () => {
     expect(liveStatus(emp({ restDays: [2] }), t("10:00")).status).toBe("day_off");
     expect(liveStatus(emp({ schedule: { "2026-12-01": null } }), t("10:00")).status).toBe("day_off");

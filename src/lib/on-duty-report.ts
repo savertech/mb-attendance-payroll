@@ -1,5 +1,5 @@
 // "On-Duty Per Day" report: who clocked in on each day (Manila date), from raw punches.
-import { manilaDate } from "./attendance";
+import { dropRepeatPunches, manilaDate } from "./attendance";
 
 export interface PunchRow { employeeId: string; name: string; employeeNo: string; store: string; punchedAt: Date }
 export interface OnDutyEntry { employeeId: string; name: string; employeeNo: string; store: string; timeIn: Date; timeOut: Date | null; punches: number; workedMinutes: number; stillIn: boolean }
@@ -20,7 +20,7 @@ export function onDutyByDay(rows: PunchRow[], now = new Date()): OnDutyDay[] {
       date,
       entries: [...emps.values()]
         .map((ps) => {
-          const ts = ps.map((p) => p.punchedAt).sort((a, b) => a.getTime() - b.getTime());
+          const ts = dropRepeatPunches(ps.map((p) => p.punchedAt));
           let worked = 0;
           for (let i = 0; i + 1 < ts.length; i += 2) worked += Math.floor((ts[i + 1].getTime() - ts[i].getTime()) / 60_000);
           const odd = ts.length % 2 === 1;

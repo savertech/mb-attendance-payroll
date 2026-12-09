@@ -137,3 +137,26 @@ describe("payroll", () => {
     expect(r.warnings.length).toBe(1);
   });
 });
+
+describe("repeat punches", () => {
+  it("drops punches within 3 minutes of the last kept one", async () => {
+    const { dropRepeatPunches } = await import("./attendance");
+    const d = "2026-12-01";
+    const kept = dropRepeatPunches([t(d, "08:01"), t(d, "07:58"), t(d, "07:59"), t(d, "12:00"), t(d, "12:04"), t(d, "17:00")]);
+    expect(kept.map((x) => x.getTime())).toEqual([t(d, "07:58"), t(d, "12:00"), t(d, "12:04"), t(d, "17:00")].map((x) => x.getTime()));
+  });
+  it("pay uses first and last punch; middle punches and double taps don't matter", () => {
+    const d = "2026-12-01";
+    const r = computeDay(d, day, [t(d, "07:55"), t(d, "07:56"), t(d, "12:02"), t(d, "12:58"), t(d, "17:03"), t(d, "17:04")]);
+    expect(r.status).toBe("present");
+    expect(r.timeIn?.getTime()).toBe(t(d, "07:55").getTime());
+    expect(r.timeOut?.getTime()).toBe(t(d, "17:03").getTime());
+    expect(r.lateMinutes).toBe(0);
+    expect(r.undertimeMinutes).toBe(0);
+    expect(r.regularMinutes).toBe(480);
+  });
+  it("a double tap at clock-in alone stays incomplete", () => {
+    const d = "2026-12-01";
+    expect(computeDay(d, day, [t(d, "07:55"), t(d, "07:56")]).status).toBe("incomplete");
+  });
+});

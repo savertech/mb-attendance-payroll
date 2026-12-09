@@ -10,6 +10,8 @@ import { loadEmploymentStatuses } from "@/lib/employment-status";
 import { ensureSeparationDates } from "@/lib/separation";
 import { EMPLOYEE_OT_JOIN, ensureOvertimeRates, OT_UNIT_LABEL } from "@/lib/pay-rates";
 import { overtimePayFor } from "@/lib/payroll";
+import { currentAccount } from "@/lib/accounts";
+import { can } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +32,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 async function decide(formData: FormData) {
   "use server";
+  // Role Access "Approved/Reject Overtime", checked on the server too.
+  if (!(await can(await currentAccount(), "overtime.decide"))) redirect(backTo(formData, "Not changed: your account is not allowed to approve or reject overtime."));
   let decision: string;
   let keys: string[];
   const one = formData.get("one");
@@ -79,6 +83,7 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
   const qs = new URLSearchParams({ ...(storeId ? { store: storeId } : {}), ...(emp ? { emp } : {}) }).toString();
   const here = qs ? `${PAGE}?${qs}` : PAGE;
   const stores = await sql<{ id: string; name: string }[]>`select id::text, name from stores order by name`;
+  const allowed = await can(await currentAccount(), "overtime.decide");
   await ensureSeparationDates();
   await ensureOvertimeRates();
   // OT shows up here after a payroll compute fills attendance_days (claimable = time past shift end).
@@ -102,6 +107,7 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
         {" "}linked to each employee&apos;s Rate type (whole hours or 30-minute blocks per day; no overtime rate = not paid). Recompute payroll after deciding.
       </p>
       {msg && <p className="notice">{msg}</p>}
+      {!allowed && <p className="notice">Your account can view overtime but not approve or reject it (Settings → Accounts → Role Access).</p>}
       <FilterForm className="toolbar no-print">
         <label>Store
           <select name="store" defaultValue={storeId}>
@@ -119,7 +125,7 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
         <button type="submit" className="secondary">Show</button>
         {(storeId || emp) && <Link className="link" href={PAGE}>Clear</Link>}
       </FilterForm>
-      {rows.length > 0 && <BulkBar formId={FORM_ID} />}
+      {rows.length > 0 && allowed && <BulkBar formId={FORM_ID} />}
       {/* Live search; rows it hides are unticked and skipped by Select all, so bulk actions only reach rows on screen. */}
       {rows.length > 0 && <TableSearch key={here} tableId="ot-table" placeholder="Search employee name or ID" />}
       <form id={FORM_ID} action={decide} noValidate>
@@ -128,7 +134,7 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
           <table className="ot-table" id="ot-table">
             <thead>
               <tr>
-                <th className="check">{rows.length > 0 && <SelectAll formId={FORM_ID} />}</th>
+                <th className="check">{rows.length > 0 && allowed && <SelectAll formId={FORM_ID} />}</th>
                 <th>Date</th><th>Employee</th><th>Store</th><th>Time out</th><th className="num">Worked past shift</th><th className="num">Overtime pay</th><th>Decision</th>
               </tr>
             </thead>
@@ -139,7 +145,7 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
                 return (
                   <tr key={k} data-search={`${r.name} ${r.employee_no}`.toLowerCase()}>
                     <td className="check">
-                      <input type="checkbox" name="sel" value={k} aria-label={`Select ${r.name} ${r.work_date}`} />
+                      {allowed && <input type="checkbox" name="sel" value={k} aria-label={`Select ${r.name} ${r.work_date}`} />}
                     </td>
                     <td>{r.work_date}</td><td>{r.name} <span className="muted">{r.employee_no}</span></td><td>{r.store}</td><td>{fmtTime(r.time_out)}</td>
                     <td className="num">{r.claimable} min</td>
@@ -155,9 +161,12 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
                     </td>
                     <td>
                       <span className="inline">
-                        <input type="number" name={`m:${k}`} min={1} max={r.claimable} defaultValue={r.approved ?? r.claimable} className="small" aria-label="Minutes to approve" />
-                        <button name="one" value={`approve:${k}`} type="submit">Approve</button>
-                        <button name="one" value={`reject:${k}`} type="submit" className="secondary">Reject</button>
+                        {allowed && <>
+                          <input type="number" name={`m:${k}`} min={1} max={r.claimable} defaultValue={r.approved ?? r.claimable} className="small" aria-label="Minutes to approve" />
+                          <button name="one" value={`approve:${k}`} type="submit">Approve</button>
+                          <button name="one" value={`reject:${k}`} type="submit" className="secondary">Reject</button>
+                        </>}
+                        {!allowed && !r.status && <span className="chip p-pending">waiting</span>}
                         {r.status && <span className={`chip p-${r.status}`}>{r.status}{r.status === "approved" ? ` ${r.approved} min` : ""}</span>}
                       </span>
                     </td>

@@ -1,0 +1,83 @@
+// Role Access (Settings → Accounts): per-account Allow / Deny for single actions.
+// To add a permission, add one line to PERMISSIONS and check it with can(account, "<key>") in the server action.
+import { sql } from "./db";
+import type { Account, Role } from "./accounts";
+
+export const PERMISSIONS = [
+  { key: "ca.delete", label: "Delete CA", hint: "Delete a cash advance on Payroll → Cash advances.", defaultRoles: ["admin"] },
+  { key: "overtime.decide", label: "Approved/Reject Overtime", hint: "Approve or reject on Payroll → Overtime.", defaultRoles: ["admin", "user"] },
+  { key: "ca.decide", label: "Approved/Reject CA", hint: "Approve or reject new cash advances. Without it, a cash advance this account adds waits for approval.", defaultRoles: ["admin", "user"] },
+] as const satisfies readonly { key: string; label: string; hint: string; defaultRoles: readonly Role[] }[];
+
+export type PermissionKey = (typeof PERMISSIONS)[number]["key"];
+export type Override = "allow" | "deny" | null;
+
+export const isPermissionKey = (k: string): k is PermissionKey => PERMISSIONS.some((p) => p.key === k);
+
+/** What the account's role gives when neither Allow nor Deny is ticked. */
+export const roleDefault = (role: Role, key: PermissionKey): boolean =>
+  (PERMISSIONS.find((p) => p.key === key)!.defaultRoles as readonly Role[]).includes(role);
+
+/** Allow or Deny wins; nothing ticked falls back to the role. */
+export const resolvePermission = (role: Role, key: PermissionKey, override: Override): boolean =>
+  override === "allow" ? true : override === "deny" ? false : roleDefault(role, key);
+
+const CREATE = `
+create table if not exists account_permissions (
+  account_id uuid not null references accounts(id) on delete cascade,
+  permission text not null,
+  allowed boolean not null,
+  updated_at timestamptz not null default now(),
+  updated_by uuid references accounts(id) on delete set null,
+  primary key (account_id, permission)
+)`; // same as supabase/migrations/0021_role_access.sql
+
+const g = globalThis as unknown as { __permSetup?: Promise<unknown> };
+export function ensurePermissions(): Promise<unknown> {
+  g.__permSetup ??= (async () => {
+    await sql.unsafe(CREATE);
+    await sql.unsafe("alter table account_permissions enable row level security");
+  })().catch((e) => {
+    g.__permSetup = undefined;
+    throw e;
+  });
+  return g.__permSetup;
+}
+
+/** Ticked Allow / Deny per permission for one account. */
+export async function loadOverrides(accountId: string): Promise<Partial<Record<PermissionKey, Override>>> {
+  await ensurePermissions();
+  const rows = await sql<{ permission: string; allowed: boolean }[]>`
+    select permission, allowed from account_permissions where account_id = ${accountId}`;
+  const out: Partial<Record<PermissionKey, Override>> = {};
+  for (const r of rows) if (isPermissionKey(r.permission)) out[r.permission] = r.allowed ? "allow" : "deny";
+  return out;
+}
+
+/** Whether this account may do it. Always check on the server, not just by hiding the button. */
+export async function can(account: Account | null, key: PermissionKey): Promise<boolean> {
+  if (!account) return false;
+  const o = await loadOverrides(account.id);
+  return resolvePermission(account.role, key, o[key] ?? null);
+}
+
+/** Several at once, for a page that shows or hides buttons. */
+export async function permissionsFor(account: Account | null): Promise<Record<PermissionKey, boolean>> {
+  const o = account ? await loadOverrides(account.id) : {};
+  return Object.fromEntries(PERMISSIONS.map((p) => [p.key, account ? resolvePermission(account.role, p.key, o[p.key] ?? null) : false])) as Record<PermissionKey, boolean>;
+}
+
+/** Save the whole table for one account (null = neither ticked, the role decides). */
+export async function saveOverrides(accountId: string, values: Partial<Record<PermissionKey, Override>>, by: string) {
+  await ensurePermissions();
+  await sql.begin(async (tx) => {
+    for (const p of PERMISSIONS) {
+      const v = values[p.key] ?? null;
+      if (v === null) await tx`delete from account_permissions where account_id = ${accountId} and permission = ${p.key}`;
+      else await tx`
+        insert into account_permissions (account_id, permission, allowed, updated_at, updated_by)
+        values (${accountId}, ${p.key}, ${v === "allow"}, now(), ${by})
+        on conflict (account_id, permission) do update set allowed = excluded.allowed, updated_at = now(), updated_by = excluded.updated_by`;
+    }
+  });
+}

@@ -6,6 +6,7 @@ import { currentAccount } from "@/lib/accounts";
 import { formValues, parseEmployee, type FormValues } from "@/lib/employee-form";
 import { ensureEmploymentStatusColumn, loadEmploymentStatuses } from "@/lib/employment-status";
 import { CUSTOM_CHOICES, ensureOvertimeRates, ensurePayRates } from "@/lib/pay-rates";
+import { can } from "@/lib/permissions";
 
 export interface SaveState {
   error: string;
@@ -16,7 +17,8 @@ export interface SaveState {
 export async function saveEmployee(prev: SaveState | null, fd: FormData): Promise<SaveState> {
   const values = formValues(fd);
   const fail = (error: string): SaveState => ({ error, values, n: (prev?.n ?? 0) + 1 });
-  if (!(await currentAccount())) return fail("Your session expired. Sign in again.");
+  const me = await currentAccount();
+  if (!me) return fail("Your session expired. Sign in again.");
   // Rate type: a rate from Settings → Rates sets the basis and amount (taken from the database, not the form);
   // a custom choice keeps the amount typed in.
   await ensurePayRates();
@@ -30,6 +32,15 @@ export async function saveEmployee(prev: SaveState | null, fd: FormData): Promis
     values.rate = r.amount;
   } else if (choice in CUSTOM_CHOICES) {
     values.rate_type = CUSTOM_CHOICES[choice as keyof typeof CUSTOM_CHOICES];
+    // Role Access "Custom Rate Type": without it, a custom amount can only be kept exactly as it is on an existing employee.
+    if (!(await can(me, "employees.customRate"))) {
+      const eid = typeof values.id === "string" && /^[0-9a-f-]{36}$/i.test(values.id) ? values.id : null;
+      const [cur] = eid ? await sql<{ pay_rate_id: string | null; rate_type: string; rate: string; overtime_rate_id: string | null }[]>`
+        select pay_rate_id, rate_type, rate::text, overtime_rate_id from employees where id = ${eid}` : [];
+      const unchanged = cur && !cur.pay_rate_id && cur.rate_type === values.rate_type && Number(cur.rate) === Number(values.rate)
+        && (cur.overtime_rate_id ?? "") === (typeof values.overtime_rate === "string" ? values.overtime_rate : "");
+      if (!unchanged) return fail("Your account can't use a custom rate. Pick a rate from Settings → Rates.");
+    }
   } else if (choice) {
     return fail("Choose a rate type.");
   }

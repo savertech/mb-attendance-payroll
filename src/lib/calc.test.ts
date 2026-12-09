@@ -136,6 +136,20 @@ describe("payroll", () => {
     expect(r.netPay).toBe(0);
     expect(r.warnings.length).toBe(1);
   });
+
+  it("per-day gross pay adds up to gross pay", () => {
+    const late = computeDay("2026-12-02", day, [t("2026-12-02", "08:30"), t("2026-12-02", "17:00")]);
+    const r = computePayroll(emp, [
+      { result: full("2026-12-01", 120), dayType: "regular", restDay: false },
+      { result: late, dayType: "regular", restDay: false, holidayPay: 500 },
+      { result: computeDay("2026-12-03", day, []), dayType: "regular", restDay: false },
+    ], { contributionSchedule: "split", cutoff: 1 });
+    expect(r.days.map((d) => d.date)).toEqual(["2026-12-01", "2026-12-02"]);
+    expect(r.days[0]).toMatchObject({ basic: 645, lateUt: 0, overtime: 200, gross: 845 });
+    expect(r.days[1]).toMatchObject({ basic: 645, lateUt: 40.31, holiday: 500, gross: 1104.69 });
+    expect(r.holidayPay).toBe(500);
+    expect(r.days.reduce((a, d) => a + d.gross, 0)).toBeCloseTo(r.grossPay, 2);
+  });
 });
 
 describe("repeat punches", () => {

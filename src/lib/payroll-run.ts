@@ -179,7 +179,6 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
     // Schedule check for the payroll page: days worked on another shift than scheduled, and days off with time records.
     const scheduleNotes: string[] = [];
     const holidayNotes: string[] = [];
-    let holidayPay = 0;
     // A separated employee is paid only for days up to and including the separation date.
     const myDates = e.separated_on ? dates.filter((d) => d <= e.separated_on!) : dates;
     for (const date of myDates) {
@@ -219,8 +218,9 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
       const dayType: DayType = "regular";
       const decision = hol ? holidayDecision.get(`${e.id}|${date}`) : undefined;
       const holidayPayable = hol && (result.status === "present" || (result.status === "absent" && !off && hol.kind !== "special"));
+      let dayHolidayPay = 0;
       if (hol && holidayPayable) {
-        if (decision?.status === "approved") holidayPay += decision.amount;
+        if (decision?.status === "approved") dayHolidayPay = decision.amount;
         else holidayNotes.push(`${fmtDay(date)} (${hol.name}): ${result.status === "present" ? "worked" : "not worked"}, holiday pay ${decision?.status === "rejected" ? "rejected" : "not entered yet"}. Paid as a regular day.`);
       }
       if (off && result.status === "absent" && dayType === "regular") {
@@ -237,7 +237,7 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
       dayRows.push(dayRow(e.id, e.store_id, r));
       // Work on a scheduled day off is paid at the normal day rate, not the rest-day premium (owner's rule, Dec 2026).
       // A holiday still gets its holiday rate. An absent day off keeps restDay so no holiday pay is given for it.
-      days.push({ result: r, dayType, restDay: off && r.status !== "present" });
+      days.push({ result: r, dayType, restDay: off && r.status !== "present", holidayPay: dayHolidayPay });
     }
     // Separated in this cutoff but no day worked in it: leave them out (nothing to pay).
     if (e.separated_on && !days.some((d) => d.result.status === "present" || d.result.status === "incomplete")) continue;
@@ -246,7 +246,7 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
       { rateType: e.rate_type, rate: Number(e.rate), hoursPerDay: Number(e.hours_per_day), minimumWageEarner: e.minimum_wage_earner,
         overtimeRate: e.ot_unit && e.ot_amount ? { unit: e.ot_unit, amount: Number(e.ot_amount) } : null },
       days,
-      { contributionSchedule: "split", cutoff: period.cutoff, holidayPayAmount: holidayPay },
+      { contributionSchedule: "split", cutoff: period.cutoff },
       (advancesBy.get(e.id) ?? []).map((a) => ({ id: a.id, balance: Number(a.balance), installment: installmentFor(a, period) })),
       (deductionsBy.get(e.id) ?? []).map((d) => ({ label: d.name, amount: Number(d.amount), ...(d.remarks ? { remarks: d.remarks } : {}) })),
     );
@@ -261,7 +261,7 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
       cash_advance_total: pay.cashAdvanceDeductions.reduce((a, c) => a + c.amount, 0),
       other_deductions_total: pay.otherDeductions.reduce((a, c) => a + c.amount, 0),
       total_deductions: pay.totalDeductions, net_pay: pay.netPay,
-      details: { cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings, scheduleNotes, holidayNotes },
+      details: { cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings, scheduleNotes, holidayNotes, days: pay.days },
     });
   }
   return { dayRows, itemRows, warnings };

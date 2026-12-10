@@ -21,6 +21,7 @@ export interface LanPullOutcome {
   device?: string | null;
   deviceId?: string;
   port?: string;
+  commKey?: string;
 }
 
 import { LAN_IPS_COOKIE } from "@/lib/zk-lan";
@@ -28,7 +29,7 @@ import { LAN_IPS_COOKIE } from "@/lib/zk-lan";
 /** Pull the whole attendance log from a ZKTeco device on this server's network and save new punches. */
 export async function lanPullAction(_prev: LanPullOutcome | null, fd: FormData): Promise<LanPullOutcome> {
   const ip = String(fd.get("ip") ?? "").trim();
-  const keep = { deviceId: String(fd.get("device_id") ?? ""), port: String(fd.get("port") ?? "4370") }; // refill the form after a pull
+  const keep = { deviceId: String(fd.get("device_id") ?? ""), port: String(fd.get("port") ?? "4370"), commKey: String(fd.get("comm_key") ?? "") }; // refill the form after a pull
   const me = await currentAccount();
   if (!me) return { ...keep, ip, error: "Your session expired. Sign in again." };
   if (!isPrivateLanIp(ip)) return { ...keep, ip, error: "Enter the device's local network address, like 192.168.1.201 (shown on the device under Menu → Comm. → Ethernet)." };
@@ -42,6 +43,10 @@ export async function lanPullAction(_prev: LanPullOutcome | null, fd: FormData):
     };
   }
 
+  const keyText = String(fd.get("comm_key") ?? "").trim();
+  if (keyText && !/^\d{1,9}$/.test(keyText)) return { ...keep, ip, error: "Comm Key must be digits only, the same number as on the device (or leave it empty)." };
+  const commKey = keyText ? Number(keyText) : 0;
+
   const deviceId = String(fd.get("device_id") ?? "");
   let device: { id: string; serial_no: string } | null = null;
   if (deviceId) {
@@ -52,7 +57,7 @@ export async function lanPullAction(_prev: LanPullOutcome | null, fd: FormData):
 
   let pulled;
   try {
-    pulled = await pullFromDevice(ip, portNum);
+    pulled = await pullFromDevice(ip, portNum, commKey);
   } catch (e) {
     return { ...keep, ip, error: e instanceof Error ? e.message : "Could not read the device." };
   }

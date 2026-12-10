@@ -61,7 +61,7 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
         <h2>Device without Cloud Server? Pull its punches over the network</h2>
         <p className="muted">
           If this app runs on a PC in the same store network as the device, enter the device&apos;s IP (on the device: <b>Menu → Comm. →
-          Ethernet</b>) and press <b>Pull punches now</b>. The whole log is read; punches already in the system are skipped, so pulling
+          Ethernet</b>) (and its Comm Key, if one is set under <b>Menu → Comm. → PC Connection</b>) and press <b>Pull punches now</b>. The whole log is read; punches already in the system are skipped, so pulling
           again is safe. Pick the registered device if it is in the list below, so its punches count for its store. A device at another
           store can&apos;t be reached this way: use <a className="link" href="/import">Import attendance</a> with its USB download.
         </p>

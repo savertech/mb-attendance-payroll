@@ -1,12 +1,11 @@
 // Pull the attendance log straight from a ZKTeco device on the same network (port 4370), for devices
-// without the Cloud Server (ADMS) setting. Same as scripts/zk-pull.mjs, but run by the app server.
-import { createRequire } from "node:module";
+// without the Cloud Server (ADMS) setting. Like scripts/zk-pull.mjs, but run by the app server, and with Comm Key support.
+import { ZkError, ZkTcp } from "./zk-tcp";
 import type { ParsedPunch } from "./zk-import";
 
 /** Cookie on /devices with the last device IPs pulled from. */
 export const LAN_IPS_COOKIE = "zk_lan_ips";
 
-const MANILA_OFFSET_MS = 8 * 3600_000;
 
 /** Only private network addresses: the server should never be used to probe the internet. */
 export function isPrivateLanIp(ip: string): boolean {
@@ -23,41 +22,6 @@ export function parseIpList(text: string): string[] {
   return [...new Set(text.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean))];
 }
 
-/**
- * node-zklib builds each record time with `new Date(y, m, d, h, mi, s)` in the server's time zone.
- * The device clock is Philippine time, so read those parts back and treat them as Manila time,
- * which gives the right instant whatever time zone the server runs in.
- */
-export function deviceTimeToManila(local: Date): Date {
-  return new Date(
-    Date.UTC(local.getFullYear(), local.getMonth(), local.getDate(), local.getHours(), local.getMinutes(), local.getSeconds()) -
-      MANILA_OFFSET_MS,
-  );
-}
-
-export function recordsToPunches(records: { deviceUserId: unknown; recordTime: unknown }[]): ParsedPunch[] {
-  const out: ParsedPunch[] = [];
-  for (const r of records) {
-    const userId = String(r.deviceUserId ?? "").replace(/\0/g, "").trim();
-    const t = r.recordTime instanceof Date ? r.recordTime : new Date(String(r.recordTime));
-    if (!userId || Number.isNaN(t.getTime())) continue;
-    out.push({ userId, time: deviceTimeToManila(t) });
-  }
-  return out;
-}
-
-function errText(e: unknown): string {
-  const any = e as { err?: { message?: string; code?: string }; message?: string; code?: string } | null;
-  return any?.err?.code ?? any?.err?.message ?? any?.code ?? any?.message ?? "no answer";
-}
-
-interface ZkClient {
-  createSocket(): Promise<unknown>;
-  getInfo(): Promise<{ userCounts?: number; logCounts?: number }>;
-  getAttendances(): Promise<{ data: { deviceUserId: unknown; recordTime: unknown }[] }>;
-  disconnect(): Promise<unknown>;
-}
-
 export interface LanPull {
   punches: ParsedPunch[];
   deviceLogs: number | null;
@@ -65,30 +29,34 @@ export interface LanPull {
 }
 
 /** Connect to one device and read its whole attendance log. Throws an Error with a plain message on failure. */
-export async function pullFromDevice(ip: string, port = 4370): Promise<LanPull> {
+export async function pullFromDevice(ip: string, port = 4370, commKey = 0): Promise<LanPull> {
   if (!isPrivateLanIp(ip)) throw new Error("Enter the device's local network address, like 192.168.1.201.");
-  const require = createRequire(import.meta.url);
-  const ZKLib = require("node-zklib") as new (ip: string, port: number, timeout: number, inport: number) => ZkClient;
-  const zk = new ZKLib(ip, port, 20000, 5200);
+  const zk = new ZkTcp(ip, port, 15000);
   try {
     try {
-      await zk.createSocket();
+      await zk.connect(commKey);
     } catch (e) {
+      const err = e instanceof ZkError ? e : new ZkError(e instanceof Error ? e.message : "no answer", "unreachable");
+      if (err.kind === "auth") throw new Error("The device rejected the Comm Key. Enter the same number as on the device (Menu → Comm. → PC Connection → Comm Key).");
+      if (err.kind === "refused") {
+        throw new Error(
+          `The device answered but refused the connection (${err.message}). Check the Comm Key. Some newer firmware does not allow reading the log over the network at all, ` +
+            "or only with the HTTPS switch under Menu → Comm. → PC Connection turned off. For such a device use the Cloud Server setting or the USB download.",
+        );
+      }
       throw new Error(
-        `Could not reach the device (${errText(e)}). Check the IP on the device (Menu → Comm. → Ethernet) and that this server PC is on the same network.` +
-          (port === 4370
-            ? " On the device, Menu → Comm. → PC Connection should show port 4370 and Comm Key 0 (a Comm Key password blocks the pull)."
-            : ` Port ${port} is unusual: ZKTeco devices use 4370 (Menu → Comm. → PC Connection).`),
+        `Could not reach the device (${err.message}). Check the IP on the device (Menu → Comm. → Ethernet) and that this server PC is on the same network.` +
+          (port === 4370 ? "" : ` Port ${port} is unusual: ZKTeco devices use 4370 (Menu → Comm. → PC Connection).`),
       );
     }
-    const info = await zk.getInfo().catch(() => null);
-    let data;
+    const info = await zk.sizes().catch(() => null);
+    let punches;
     try {
-      ({ data } = await zk.getAttendances());
+      punches = await zk.attendance(info?.logs ?? null);
     } catch (e) {
-      throw new Error(`Connected, but could not read the attendance log (${errText(e)}). Try again in a minute.`);
+      throw new Error(`Connected, but could not read the attendance log (${e instanceof Error ? e.message : "no answer"}). Try again in a minute.`);
     }
-    return { punches: recordsToPunches(data ?? []), deviceLogs: info?.logCounts ?? null, deviceUsers: info?.userCounts ?? null };
+    return { punches, deviceLogs: info?.logs ?? null, deviceUsers: info?.users ?? null };
   } finally {
     await zk.disconnect().catch(() => {});
   }

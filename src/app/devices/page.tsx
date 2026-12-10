@@ -9,6 +9,8 @@ import { ensurePunchStore } from "@/lib/punch-store-column";
 import { unknownAdmsAttempts } from "@/lib/adms";
 import { cookies } from "next/headers";
 import { LanPull } from "./lan-pull";
+import { setupStoreClock } from "./actions";
+import { scheduleStores } from "@/lib/accounts";
 import { isPrivateLanIp, LAN_IPS_COOKIE } from "@/lib/zk-lan";
 import { looksLikeProblem } from "@/lib/notice";
 
@@ -31,7 +33,10 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "your-server";
   const stores = await sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`;
-  const isAdmin = (await currentAccount())?.role === "admin";
+  const me = await currentAccount();
+  const isAdmin = me?.role === "admin";
+  const clockAllowed = me ? await scheduleStores(me) : [];
+  const clockStores = clockAllowed ? stores.filter((s) => clockAllowed.includes(s.id)) : stores;
   const devices = await sql<{ id: string; serial_no: string; vendor: string | null; model: string | null; store_id: string; store: string; last_seen_at: Date | null; punches: number }[]>`
     select d.id, d.serial_no, d.vendor, d.model, d.store_id, s.name as store, d.last_seen_at,
            (select count(*)::int from punches p where p.device_id = d.id) as punches
@@ -67,6 +72,19 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
           store can&apos;t be reached this way: use <a className="link" href="/import">Import attendance</a> with its USB download.
         </p>
         <LanPull recentIps={recentIps} devices={devices.filter((d) => d.vendor !== "kiosk").map((d) => ({ id: d.id, label: `${d.serial_no} · ${d.store}` }))} />
+      </section>
+      <section className="card stack">
+        <h2>Store time clock</h2>
+        <p className="muted">Open this page on the store&apos;s phone or tablet, choose the store and press the button. That device becomes the time clock: staff enter their employee ID and PIN to clock in and out. Then sign out of the admin account on it.</p>
+        <form action={setupStoreClock} className="toolbar">
+          <label>Store
+            <select name="store_id" defaultValue="" required>
+              <option value="" disabled>Choose a store</option>
+              {clockStores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </label>
+          <button type="submit">Use this device as the store time clock</button>
+        </form>
       </section>
       <section className="card stack">
         <p className="muted">

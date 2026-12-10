@@ -34,6 +34,13 @@ export async function lanPullAction(_prev: LanPullOutcome | null, fd: FormData):
   if (!isPrivateLanIp(ip)) return { ...keep, ip, error: "Enter the device's local network address, like 192.168.1.201 (shown on the device under Menu → Comm. → Ethernet)." };
   const portNum = Number(String(fd.get("port") ?? "").trim() || 4370);
   if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) return { ...keep, ip, error: "Port must be a number (usually 4370)." };
+  const appPorts = new Set([80, 443, 3000, 3443, Number(process.env.PORT ?? 3000), Number(process.env.ADMS_HTTPS_PORT ?? 3443)]);
+  if (appPorts.has(portNum)) {
+    return {
+      ...keep, ip, port: "4370",
+      error: `Port ${portNum} is this app's port (the one the device sends punches to). The pull connects to the device's own port, which is 4370 on ZKTeco devices (Menu → Comm. → PC Connection). Press Pull punches now again with 4370.`,
+    };
+  }
 
   const deviceId = String(fd.get("device_id") ?? "");
   let device: { id: string; serial_no: string } | null = null;

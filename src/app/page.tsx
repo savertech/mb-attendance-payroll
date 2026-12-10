@@ -2,15 +2,29 @@ import Link from "next/link";
 import { loadBoard } from "@/lib/queries";
 import { Refresher } from "./refresher";
 import { fmtTime } from "./format";
+import { StatTile } from "./stat-tile";
+import type { BoardRow } from "@/lib/board";
 
 export const dynamic = "force-dynamic";
 
-export default async function Home() {
+// "More Info" lists opened from the top tiles (?list=...).
+const LISTS: Record<string, { title: string; match: (r: BoardRow) => boolean }> = {
+  on_duty: { title: "On duty now", match: (r) => r.status === "on_duty" },
+  late: { title: "Late today", match: (r) => r.lateMinutes > 0 },
+  absent: { title: "Absent", match: (r) => r.status === "absent" },
+  not_in: { title: "Not in yet", match: (r) => r.status === "late_not_in" },
+  out: { title: "Clocked out", match: (r) => r.status === "clocked_out" },
+};
+
+export default async function Home({ searchParams }: { searchParams: Promise<{ list?: string }> }) {
+  const { list } = await searchParams;
+  const picked = list && Object.hasOwn(LISTS, list) ? list : null;
   const now = new Date();
   const { rows, summaries } = await loadBoard(now);
   const total = (k: "onDuty" | "lateNotIn" | "absent" | "lateToday" | "headcount" | "clockedOut") =>
     summaries.reduce((a, s) => a + s[k], 0);
   const names = new Map(summaries.map((s) => [s.id, s.name]));
+  const listRows = picked ? rows.filter(LISTS[picked].match).sort((a, b) => ((names.get(a.storeId) ?? "") + a.name).localeCompare((names.get(b.storeId) ?? "") + b.name)) : [];
   const late = rows.filter((r) => r.status === "late_not_in" || r.status === "absent" || r.lateMinutes > 0);
 
   return (
@@ -20,14 +34,42 @@ export default async function Home() {
         <h1>All stores</h1>
       </div>
 
-      <section className="kpis">
-        <div className="kpi"><span>Employees</span><b>{total("headcount")}</b></div>
-        <div className="kpi"><span>On duty now</span><b>{total("onDuty")}</b></div>
-        <div className="kpi warn"><span>Late today</span><b>{total("lateToday")}</b></div>
-        <div className="kpi bad"><span>Absent</span><b>{total("absent")}</b></div>
-        <div className="kpi bad"><span>Not in yet</span><b>{total("lateNotIn")}</b></div>
-        <div className="kpi"><span>Clocked out</span><b>{total("clockedOut")}</b></div>
+      <section className="tiles">
+        <StatTile color="purple" icon="people" value={total("headcount")} label="Employees" href="/employees" />
+        <StatTile color="green" icon="check" value={total("onDuty")} label="On duty now" href="/?list=on_duty#list" />
+        <StatTile color="orange" icon="clock" value={total("lateToday")} label="Late today" href="/?list=late#list" />
+        <StatTile color="pink" icon="cross" value={total("absent")} label="Absent" href="/?list=absent#list" />
+        <StatTile color="cyan" icon="hourglass" value={total("lateNotIn")} label="Not in yet" href="/?list=not_in#list" />
+        <StatTile color="slate" icon="exit" value={total("clockedOut")} label="Clocked out" href="/?list=out#list" />
       </section>
+
+      {picked && (
+        <section id="list" className="tile-list">
+          <div className="head">
+            <h2>{LISTS[picked].title} <span className="muted">({listRows.length})</span></h2>
+            <Link href="/" className="muted">Close list ✕</Link>
+          </div>
+          {listRows.length === 0 ? <p className="muted">No one right now.</p> : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Employee</th><th>Store</th><th>Shift</th><th>Time in</th><th>Time out</th><th>Late</th></tr></thead>
+                <tbody>
+                  {listRows.map((r) => (
+                    <tr key={r.id}>
+                      <td>{r.name}</td>
+                      <td>{names.get(r.storeId)}{r.atStoreId && <span className="chip away"> at {names.get(r.atStoreId) ?? "another store"}</span>}</td>
+                      <td>{r.shiftName ? `${r.shiftName} ` : ""}{r.shiftLabel}</td>
+                      <td>{r.timeIn ? fmtTime(r.timeIn) : "—"}</td>
+                      <td>{r.timeOut ? fmtTime(r.timeOut) : "—"}</td>
+                      <td>{r.lateMinutes ? `${r.lateMinutes} min` : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="grid">
         {summaries.map((s) => (

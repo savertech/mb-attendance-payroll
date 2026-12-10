@@ -7,4 +7,5 @@ export const PAYROLL_TABS = [
   { href: "/payroll/cash-advances", label: "Cash advances" },
   { href: "/payroll/cashbond", label: "CashBond" },
   { href: "/payroll/time-record", label: "Time Record" },
+  { href: "/payroll/manual-entry", label: "Manual Time Entry" },
 ];

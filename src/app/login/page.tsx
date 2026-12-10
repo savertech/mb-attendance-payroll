@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { landingFor } from "@/lib/menu-access";
 import { login } from "@/lib/accounts";
 import { cookieOptions, createSession, SESSION_COOKIE } from "@/lib/session";
 import { isSecureRequest } from "@/lib/cookie-secure";
@@ -12,7 +13,7 @@ async function signIn(formData: FormData) {
   const s = await createSession(res.account.id, res.account.sessionVersion);
   (await cookies()).set(SESSION_COOKIE, s.value, cookieOptions(s.maxAge, await isSecureRequest()));
   if (res.account.mustChangePassword) redirect("/account");
-  redirect(next.startsWith("/") && !next.startsWith("//") ? next : "/");
+  redirect(await landingFor(res.account, next.startsWith("/") && !next.startsWith("//") ? next : "/"));
 }
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; next?: string }> }) {

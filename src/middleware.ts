@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getAccount } from "@/lib/accounts";
+import { firstAllowedHref, menuForPath, menusFor } from "@/lib/menu-access";
 import { SESSION_COOKIE } from "@/lib/session";
 
 // Everything except the login page, the store time clock (/kiosk, has its own device cookie) and the device
@@ -15,12 +16,17 @@ export async function middleware(req: NextRequest) {
       url.search = "";
       return NextResponse.redirect(url);
     }
-    // Supervisors only build schedules.
-    if (account.role === "supervisor" && !/^\/(schedule|account|logout)(\/|$)/.test(path)) {
-      const url = req.nextUrl.clone();
-      url.pathname = "/schedule";
-      url.search = "";
-      return NextResponse.redirect(url);
+    // Menu Access (Settings → Accounts): a denied top menu is blocked here too, not just hidden.
+    // Supervisors only get Schedule unless a menu is ticked Allow for them.
+    const menu = menuForPath(path);
+    if (menu) {
+      const allowed = await menusFor(account).catch(() => null);
+      if (allowed && !allowed[menu]) {
+        const url = req.nextUrl.clone();
+        url.pathname = firstAllowedHref(allowed);
+        url.search = "";
+        return NextResponse.redirect(url);
+      }
     }
     return NextResponse.next();
   }

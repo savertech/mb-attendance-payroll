@@ -2,6 +2,7 @@ import "./globals.css";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { currentAccount } from "@/lib/accounts";
+import { MENUS, menusFor } from "@/lib/menu-access";
 import { LiveClock } from "./live-clock";
 import { MainNav } from "./main-nav";
 import { THEME_SCRIPT, ThemeToggle } from "./theme-toggle";
@@ -10,6 +11,8 @@ export const metadata = { title: "MB Attendance", description: "Multi-store atte
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const user = await currentAccount().catch(() => null);
+  const allowed = user ? await menusFor(user).catch(() => null) : null;
+  const menuItems = MENUS.filter((m) => !allowed || allowed[m.key]).map(({ href, label, also }) => ({ href, label, also }));
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
@@ -18,7 +21,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <body>
         <header className="top">
           <Link href="/" className="brand"><span className="brand-mark" aria-hidden="true">MB</span>MB Attendance</Link>
-          {user && <MainNav role={user.role} />}
+          {user && <MainNav items={menuItems} />}
           <LiveClock />
           <div className="theme-slot no-print"><ThemeToggle /></div>
           {user && (<>

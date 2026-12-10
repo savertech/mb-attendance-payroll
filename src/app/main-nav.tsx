@@ -2,26 +2,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-interface Item { href: string; label: string; also?: string[] }
-
-const ALL: Item[] = [
-  { href: "/", label: "Dashboard", also: ["/stores"] }, // store pages open from the dashboard cards
-  { href: "/employees", label: "Employees" },
-  { href: "/schedule", label: "Schedule" },
-  { href: "/payroll", label: "Payroll", also: ["/cash-advances", "/overtime"] },
-  { href: "/reports", label: "Reports" },
-  { href: "/import", label: "Import" },
-  { href: "/devices", label: "Devices" },
-  { href: "/settings", label: "Settings", also: ["/accounts"] },
-];
+interface Item { href: string; label: string; also?: readonly string[] }
 
 const under = (path: string, base: string) => path === base || path.startsWith(base + "/");
 
-/** Top menu; the tab for the current page (or any page under it) is highlighted. */
-export function MainNav({ role }: { role: string }) {
+/** Top menu (only the menus this account may open, from Menu Access); the current page's tab is highlighted. */
+export function MainNav({ items }: { items: Item[] }) {
   const path = usePathname();
-  const items = role === "supervisor" ? ALL.filter((i) => i.href === "/schedule")
-    : ALL;
   const isActive = (i: Item) => (i.href === "/" ? path === "/" : under(path, i.href)) || (i.also ?? []).some((b) => under(path, b));
   return (
     <nav aria-label="Main">

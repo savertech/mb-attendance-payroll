@@ -10,6 +10,8 @@ import { setEmploymentStatus } from "./actions";
 import { SelectAll } from "./select-all";
 import { BulkDelete } from "./bulk-delete";
 import { FlashNotice } from "../flash-notice";
+import { SubTabs } from "../sub-tabs";
+import { EMPLOYEE_TABS } from "./tabs";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +43,7 @@ export default async function Employees({ searchParams }: { searchParams: Promis
         <span className="muted">{rows.length} shown</span>
         <Link href="/employees/new" className="button">Add employee</Link>
       </div>
+      <SubTabs tabs={EMPLOYEE_TABS} label="Employees" />
       {msg && <FlashNotice text={msg} kind={err ? "error" : "success"} seconds={err ? 15 : 10} />}
       <FilterForm className="toolbar">
         <label>Search<input name="q" defaultValue={q} placeholder="Name, employee no., device ID, position" /></label>

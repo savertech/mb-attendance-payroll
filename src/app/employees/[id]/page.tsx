@@ -50,7 +50,7 @@ export default async function EditEmployee({ params, searchParams }: { params: P
         <span className="muted">
           {String(e.employee_no)} · {stats.punches} punches recorded
           {stats.last ? ` · last ${new Date(stats.last).toLocaleString("en-PH", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })}` : ""}
-          {" · "}time clock PIN {stats.has_pin ? "set" : "not set"} (<Link className="link" href={`/stores/${String(e.store_id)}/manual`}>manage</Link>)
+          {" · "}time clock PIN {stats.has_pin ? "set" : "not set"} (<Link className="link" href={`/employees/pins?q=${encodeURIComponent(String(e.employee_no))}`}>manage</Link>)
         </span>
       </div>
       {saved && <p className="notice success">Saved.</p>}

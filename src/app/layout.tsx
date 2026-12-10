@@ -2,7 +2,7 @@ import "./globals.css";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { currentAccount } from "@/lib/accounts";
-import { MENUS, menusFor } from "@/lib/menu-access";
+import { MENUS, menuHref, menusFor } from "@/lib/menu-access";
 import { LiveClock } from "./live-clock";
 import { MainNav } from "./main-nav";
 import { THEME_SCRIPT, ThemeToggle } from "./theme-toggle";
@@ -12,7 +12,8 @@ export const metadata = { title: "MB Attendance", description: "Multi-store atte
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const user = await currentAccount().catch(() => null);
   const allowed = user ? await menusFor(user).catch(() => null) : null;
-  const menuItems = MENUS.filter((m) => !allowed || allowed[m.key]).map(({ href, label, also }) => ({ href, label, also }));
+  const menuItems = MENUS.filter((m) => !allowed || allowed[m.key])
+    .map(({ key, href, label, also }) => ({ href: allowed ? menuHref(allowed, key) : href, label, also: [...also, href] }));
   return (
     <html lang="en" suppressHydrationWarning>
       <head>

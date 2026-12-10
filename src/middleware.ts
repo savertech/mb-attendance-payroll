@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getAccount } from "@/lib/accounts";
-import { firstAllowedHref, menuForPath, menusFor } from "@/lib/menu-access";
+import { accessForPath, deniedRedirect, menusFor } from "@/lib/menu-access";
 import { SESSION_COOKIE } from "@/lib/session";
 
 // Everything except the login page, the store time clock (/kiosk, has its own device cookie) and the device
@@ -18,12 +18,13 @@ export async function middleware(req: NextRequest) {
     }
     // Menu Access (Settings → Accounts): a denied top menu is blocked here too, not just hidden.
     // Supervisors only get Schedule unless a menu is ticked Allow for them.
-    const menu = menuForPath(path);
-    if (menu) {
+    // Payroll is checked per sub-tab.
+    const key = accessForPath(path);
+    if (key) {
       const allowed = await menusFor(account).catch(() => null);
-      if (allowed && !allowed[menu]) {
+      if (allowed && !allowed[key]) {
         const url = req.nextUrl.clone();
-        url.pathname = firstAllowedHref(allowed);
+        url.pathname = deniedRedirect(allowed, key);
         url.search = "";
         return NextResponse.redirect(url);
       }

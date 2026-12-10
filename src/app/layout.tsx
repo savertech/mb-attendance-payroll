@@ -19,8 +19,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <header className="top">
           <Link href="/" className="brand"><span className="brand-mark" aria-hidden="true">MB</span>MB Attendance</Link>
           {user && <MainNav role={user.role} />}
-          <div className="theme-slot no-print"><ThemeToggle /></div>
           <LiveClock />
+          <div className="theme-slot no-print"><ThemeToggle /></div>
           {user && (<>
           <div className="logout">
             <Link href="/account" className="muted">{user.displayName}</Link>

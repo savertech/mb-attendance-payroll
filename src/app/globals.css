@@ -431,3 +431,5 @@ td.punches .punch { white-space: nowrap; }
 .top .live-clock { display: flex; flex-direction: column; align-items: center; line-height: 1.15; min-width: 170px; color: var(--clock); font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .top .live-clock-date { font-size: 15px; }
 .top .live-clock-time { font-size: 24px; letter-spacing: -.01em; }
+.top .live-clock { margin-left: auto; }
+.top .live-clock + .theme-slot { margin-left: 0; }

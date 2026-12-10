@@ -4,9 +4,15 @@ import { ensurePunchStore } from "./punch-store-column";
 import { dropRepeatPunches, manilaDate, manilaTime } from "./attendance";
 
 export const TIME_RECORD_MAX_DAYS = 62;
-export const PUNCH_SOURCE: Record<string, string> = { kiosk: "kiosk", manual: "added by staff", import: "USB import" };
+const PUNCH_SOURCE: Record<string, string> = { kiosk: "kiosk", manual: "added by staff" };
 
-export type TimeRecordPunch = { at: Date; source: string; place: string | null };
+/** Label for a punch that did not come straight from a device: kiosk, staff entry or a file import. LAN pulls are device punches. */
+export function punchSourceLabel(source: string, method: string | null): string | null {
+  if (source === "import") return method === "lan" ? null : method === "usb" ? "USB import" : "file import";
+  return PUNCH_SOURCE[source] ?? null;
+}
+
+export type TimeRecordPunch = { at: Date; source: string; method: string | null; place: string | null };
 export type TimeRecordDay = { date: string; punches: TimeRecordPunch[]; repeats: number };
 export type TimeRecordEmployee = {
   id: string; name: string; employeeNo: string; store: string; active: boolean; hiredOn: string | null; days: TimeRecordDay[];
@@ -14,7 +20,7 @@ export type TimeRecordEmployee = {
 
 type PunchRow = {
   employee_id: string; name: string; employee_no: string; store: string; active: boolean; hired_on: string | null;
-  punched_at: Date; source: string; device_store: string | null;
+  punched_at: Date; source: string; method: string | null; device_store: string | null;
 };
 
 /** Employees with punches between from and to (Manila dates, inclusive), sorted by store then name; days oldest first. */
@@ -22,7 +28,7 @@ export async function loadTimeRecord(opts: { from: string; to: string; storeId?:
   await ensurePunchStore();
   const rows = await sql<PunchRow[]>`
     select p.employee_id::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, e.active, e.hired_on::text,
-           p.punched_at, p.source, ds.name as device_store
+           p.punched_at, p.source, p.method, ds.name as device_store
     from punches p
     join employees e on e.id = p.employee_id join stores s on s.id = e.store_id
     left join devices d on d.id = p.device_id left join stores ds on ds.id = coalesce(p.store_id, d.store_id)
@@ -47,7 +53,7 @@ export async function loadTimeRecord(opts: { from: string; to: string; storeId?:
       const shown = ps.filter((x) => kept.delete(new Date(x.punched_at).getTime()));
       return {
         date,
-        punches: shown.map((x) => ({ at: new Date(x.punched_at), source: x.source, place: x.device_store && x.device_store !== x.store ? x.device_store : null })),
+        punches: shown.map((x) => ({ at: new Date(x.punched_at), source: x.source, method: x.method, place: x.device_store && x.device_store !== x.store ? x.device_store : null })),
         repeats: ps.length - shown.length,
       };
     }),

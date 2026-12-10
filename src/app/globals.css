@@ -419,3 +419,7 @@ button.link-btn { background: none; border: 0; padding: 0; margin-top: 2px; colo
 .device-edit .muted { font-size: 12px; margin: 0; max-width: 260px; }
 .device-edit .muted { white-space: normal; }
 .row-actions:has(.device-edit) { flex-direction: column; align-items: flex-end; }
+
+/* Time Record: the punches list wraps so the table fits the card (and the printed page) */
+td.punches { white-space: normal; min-width: 180px; }
+td.punches .punch { white-space: nowrap; }

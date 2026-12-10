@@ -3,6 +3,7 @@ import { sql } from "@/lib/db";
 import { createAccount, currentAccount, MIN_PASSWORD, parseRole, resetPassword, setActive, setRole } from "@/lib/accounts";
 import { fmtTime } from "../../format";
 import { isPermissionKey, loadOverrides, PERMISSIONS, roleDefault, saveOverrides, type Override, type PermissionKey } from "@/lib/permissions";
+import { isMenuKey, loadMenuOverrides, MENUS, menuRoleDefault, saveMenuOverrides, settingsLockoutProblem, type MenuKey } from "@/lib/menu-access";
 import { AccessTable, AccountPicker } from "./role-access";
 
 export const dynamic = "force-dynamic";
@@ -14,8 +15,8 @@ async function requireAdmin() {
   return me;
 }
 
-const back = (msg: string, isError = false, access?: string): never =>
-  redirect(`/settings/accounts?${isError ? "error" : "msg"}=${encodeURIComponent(msg)}${access ? `&access=${access}#role-access` : ""}`);
+const back = (msg: string, isError = false, access?: string, anchor = "role-access"): never =>
+  redirect(`/settings/accounts?${isError ? "error" : "msg"}=${encodeURIComponent(msg)}${access ? `&access=${access}#${anchor}` : ""}`);
 const ROLE_NAMES: Record<string, string> = { admin: "Admin", user: "User", supervisor: "Scheduling supervisor" };
 
 async function run(fn: () => Promise<unknown>, ok: string) {
@@ -78,6 +79,28 @@ async function saveAccess(formData: FormData) {
   back(`Role Access saved for ${a.username}.`, false, id);
 }
 
+async function saveMenus(formData: FormData) {
+  "use server";
+  const me = await requireAdmin();
+  const id = String(formData.get("id") ?? "");
+  const [a] = /^[0-9a-f-]{36}$/i.test(id) ? await sql<{ username: string }[]>`select username from accounts where id = ${id}` : [];
+  if (!a) back("Menu Access not saved: account not found.", true);
+  const values: Partial<Record<MenuKey, Override>> = {};
+  for (const [k, v] of formData.entries()) {
+    const key = k.startsWith("menu:") ? k.slice(5) : "";
+    if (isMenuKey(key)) values[key] = v === "allow" || v === "deny" ? v : null;
+  }
+  let problem: string | null = null;
+  try {
+    problem = await settingsLockoutProblem(me.id, id, values);
+    if (!problem) await saveMenuOverrides(id, values, me.id);
+  } catch (e) {
+    problem = e instanceof Error ? e.message : "Menu Access not saved.";
+  }
+  if (problem) back(`Menu Access not saved: ${problem}`, true, id, "menu-access");
+  back(`Menu Access saved for ${a.username}. It applies on their next page load.`, false, id, "menu-access");
+}
+
 export default async function Accounts({ searchParams }: { searchParams: Promise<{ msg?: string; error?: string; access?: string }> }) {
   const me = await requireAdmin();
   const sp = await searchParams;
@@ -95,7 +118,9 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
     from accounts order by active desc, lower(username)`;
   const accessAccount = rows.find((r) => r.id === sp.access) ?? rows.find((r) => r.active && r.id !== me.id) ?? rows[0];
   const overrides = accessAccount ? await loadOverrides(accessAccount.id) : {};
+  const menuOverrides = accessAccount ? await loadMenuOverrides(accessAccount.id) : {};
   const accessRole = parseRole(accessAccount?.role);
+  const pickerAccounts = rows.map((r) => ({ id: r.id, label: `${r.display_name} (${r.username}) · ${ROLE_NAMES[r.role] ?? r.role}${r.active ? "" : " · disabled"}` }));
   return (
     <>
       <p className="muted">Admins manage accounts. Users can do everything else. Scheduling supervisors can only build schedules for their stores (hold Ctrl to pick several).</p>
@@ -162,7 +187,7 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
           <h2>Role Access</h2>
           <p className="muted">Allow or Deny a permission for one account. Tick neither to keep what the account&apos;s role gives. Deny also applies to admins.</p>
           <div className="toolbar">
-            <AccountPicker selected={accessAccount.id} accounts={rows.map((r) => ({ id: r.id, label: `${r.display_name} (${r.username}) · ${ROLE_NAMES[r.role] ?? r.role}${r.active ? "" : " · disabled"}` }))} />
+            <AccountPicker selected={accessAccount.id} accounts={pickerAccounts} />
           </div>
           <form action={saveAccess} className="stack" key={accessAccount.id}>
             <input type="hidden" name="id" value={accessAccount.id} />
@@ -171,6 +196,25 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
               rows={PERMISSIONS.map((p) => ({ key: p.key, label: p.label, hint: p.hint, value: overrides[p.key] ?? null, roleDefault: roleDefault(accessRole, p.key) }))}
             />
             <div><button type="submit">Save Role Access</button></div>
+          </form>
+        </section>
+      )}
+      {accessAccount && (
+        <section className="card stack" id="menu-access">
+          <h2>Menu Access</h2>
+          <p className="muted">Allow or Deny a top menu for one account. A denied menu is hidden from their top bar and its pages are blocked, even if they type the address. Tick neither to keep what the account&apos;s role gives. You can&apos;t deny Settings to yourself, and at least one admin must keep Settings.</p>
+          <div className="toolbar">
+            <AccountPicker selected={accessAccount.id} accounts={pickerAccounts} anchor="menu-access" />
+          </div>
+          <form action={saveMenus} className="stack" key={accessAccount.id}>
+            <input type="hidden" name="id" value={accessAccount.id} />
+            <AccessTable
+              first="Menu"
+              prefix="menu"
+              roleName={ROLE_NAMES[accessRole]}
+              rows={MENUS.map((m) => ({ key: m.key, label: m.label, hint: "", value: menuOverrides[m.key] ?? null, roleDefault: menuRoleDefault(accessRole, m.key) }))}
+            />
+            <div><button type="submit">Save Menu Access</button></div>
           </form>
         </section>
       )}

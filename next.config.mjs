@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  serverExternalPackages: ["node-zklib"], // LAN pull opens sockets to devices; load it from node_modules as is
   experimental: {
     serverActions: { bodySizeLimit: "10mb" }, // attendance file uploads
   },

@@ -7,6 +7,9 @@ import { DeleteDevice } from "./delete-button";
 import { EditDevice } from "./edit-device";
 import { ensurePunchStore } from "@/lib/punch-store-column";
 import { unknownAdmsAttempts } from "@/lib/adms";
+import { cookies } from "next/headers";
+import { LanPull } from "./lan-pull";
+import { isPrivateLanIp, LAN_IPS_COOKIE } from "@/lib/zk-lan";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +37,7 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
     from devices d join stores s on s.id = d.store_id order by s.name, d.serial_no`;
   const [hostname, port] = host.split(":");
   const attempts = unknownAdmsAttempts();
+  const recentIps = ((await cookies()).get(LAN_IPS_COOKIE)?.value ?? "").split(",").filter(isPrivateLanIp);
   const httpsPort = process.env.ADMS_HTTPS_PORT ?? "3443"; // set by scripts/start.mjs; each installed copy has its own
   return (
     <>
@@ -52,10 +56,18 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
           <label>Store<select name="store_id" required>{stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
           <button type="submit">Save device</button>
         </form>
+      </section>
+      <section className="card stack">
+        <h2>Device without Cloud Server? Pull its punches over the network</h2>
         <p className="muted">
-          Device without Cloud Server? Use <a className="link" href="/import">Import attendance</a> with its USB download, or run the
-          LAN pull script on a store PC (see <code>scripts/zk-pull.mjs</code>).
+          If this app runs on a PC in the same store network as the device, enter the device&apos;s IP (on the device: <b>Menu → Comm. →
+          Ethernet</b>) and press <b>Pull punches now</b>. The whole log is read; punches already in the system are skipped, so pulling
+          again is safe. Pick the registered device if it is in the list below, so its punches count for its store. A device at another
+          store can&apos;t be reached this way: use <a className="link" href="/import">Import attendance</a> with its USB download.
         </p>
+        <LanPull recentIps={recentIps} devices={devices.filter((d) => d.vendor !== "kiosk").map((d) => ({ id: d.id, label: `${d.serial_no} · ${d.store}` }))} />
+      </section>
+      <section className="card stack">
         <p className="muted">
           <b>Working at another store:</b> an employee can clock in and out on any store&apos;s device or kiosk. Enroll them on that
           device using the same user number as their <b>Biometric device ID</b> on their employee profile (for example 1006). Their

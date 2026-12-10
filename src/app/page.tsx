@@ -73,7 +73,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
 
       <section className="grid">
         {summaries.map((s) => (
-          <Link key={s.id} href={`/stores/${s.id}`} className="card">
+          <Link key={s.id} href={`/stores/${s.id}`} className="card store-card">
             <div className="card-head">
               <b>{s.name}</b>
               <span className="muted">{s.area ?? s.code}</span>

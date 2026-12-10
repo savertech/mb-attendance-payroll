@@ -433,3 +433,22 @@ td.punches .punch { white-space: nowrap; }
 .top .live-clock-time { font-size: 24px; letter-spacing: -.01em; }
 .top .live-clock { margin-left: auto; }
 .top .live-clock + .theme-slot { margin-left: 0; }
+
+/* Dashboard summary tiles: solid colour, white text, round icon, darker "More Info" strip. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; margin-bottom: 28px; }
+.tile { --tile: #6c5fd3; background: var(--tile); color: #fff; border-radius: var(--radius); box-shadow: var(--shadow-sm); overflow: hidden; display: flex; flex-direction: column; }
+.tile-purple { --tile: #6c5fd3; } .tile-green { --tile: #23935a; } .tile-orange { --tile: #d4700f; }
+.tile-pink { --tile: #d23f6c; } .tile-cyan { --tile: #1690b5; } .tile-slate { --tile: #4a6489; }
+.tile-body { flex: 1; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 18px 18px 16px; }
+.tile-num { display: block; font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.tile-label { display: block; margin-top: 4px; font-size: 14px; font-weight: 600; opacity: .95; }
+.tile-icon { flex: none; width: 54px; height: 54px; border-radius: 50%; background: rgba(255,255,255,.22); display: grid; place-items: center; }
+.tile-icon svg { width: 28px; height: 28px; }
+.tile-more { display: block; text-align: center; padding: 7px 10px; font-size: 13px; font-weight: 600; color: #fff; background: rgba(0,0,0,.16); text-decoration: none; transition: background .15s; }
+.tile-more:hover, .tile-more:focus-visible { background: rgba(0,0,0,.28); color: #fff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tile { filter: brightness(.88) saturate(.95); } }
+:root[data-theme="dark"] .tile { filter: brightness(.88) saturate(.95); }
+.tile-list { margin-bottom: 28px; scroll-margin-top: 80px; }
+.tile-list .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+@media (max-width: 640px) { .tiles { grid-template-columns: repeat(2, 1fr); gap: 10px; } .tile-num { font-size: 28px; } .tile-icon { width: 44px; height: 44px; } .tile-icon svg { width: 22px; height: 22px; } }
+@media print { .tile { box-shadow: none; } .tile-more { display: none; } }

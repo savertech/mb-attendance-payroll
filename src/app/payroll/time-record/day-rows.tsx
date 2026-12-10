@@ -1,5 +1,5 @@
 import type { TimeRecordDay } from "@/lib/time-record";
-import { PUNCH_SOURCE } from "@/lib/time-record";
+import { punchSourceLabel } from "@/lib/time-record";
 import { fmtTime } from "../../format";
 
 export const fmtDay = (d: string) =>
@@ -15,14 +15,16 @@ export function TimeRecordTable({ days, className }: { days: TimeRecordDay[]; cl
         {days.map((r) => (
           <tr key={r.date}>
             <td>{fmtDay(r.date)}</td>
-            <td>
-              {r.punches.map((x, i) => (
-                <span key={i}>
-                  {i > 0 && ", "}
-                  {fmtTime(x.at)}
-                  {(PUNCH_SOURCE[x.source] || x.place) && <span className="muted"> ({[PUNCH_SOURCE[x.source], x.place && `at ${x.place}`].filter(Boolean).join(", ")})</span>}
-                </span>
-              ))}
+            <td className="punches">
+              {r.punches.map((x, i) => {
+                const note = [punchSourceLabel(x.source, x.method), x.place && `at ${x.place}`].filter(Boolean).join(", ");
+                return (
+                  <span key={i}>
+                    {i > 0 && ", "}
+                    <span className="punch">{fmtTime(x.at)}{note && <span className="muted"> ({note})</span>}</span>
+                  </span>
+                );
+              })}
               {r.repeats > 0 && <div className="muted no-print">{r.repeats} repeat {r.repeats === 1 ? "tap" : "taps"} not shown</div>}
             </td>
             <td className="num">{r.punches.length}</td>

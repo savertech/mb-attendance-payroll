@@ -2,7 +2,10 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
-import { currentAccount } from "@/lib/accounts";
+import { cookies } from "next/headers";
+import { currentAccount, scheduleStores } from "@/lib/accounts";
+import { createKiosk, KIOSK_COOKIE } from "@/lib/manual-punch";
+import { isSecureRequest } from "@/lib/cookie-secure";
 import { ensurePunchStore } from "@/lib/punch-store-column";
 
 /** Delete a device. Punches it recorded are kept (attendance and payroll use them); they just lose the device link. */
@@ -59,4 +62,19 @@ export async function editDevice(fd: FormData) {
   });
   revalidatePath("/devices");
   back(result);
+}
+
+/** Make this browser the chosen store's time clock (kiosk), then open /kiosk. */
+export async function setupStoreClock(fd: FormData) {
+  const me = await currentAccount();
+  if (!me) redirect("/login");
+  const storeId = String(fd.get("store_id") ?? "");
+  const allowed = await scheduleStores(me);
+  const [store] = /^[0-9a-f-]{36}$/i.test(storeId) ? await sql<{ id: string }[]>`select id from stores where id = ${storeId} and active` : [];
+  if (!store || (allowed && !allowed.includes(storeId))) redirect("/devices?msg=" + encodeURIComponent("Choose a store for the time clock."));
+  const value = await createKiosk(storeId);
+  (await cookies()).set(KIOSK_COOKIE, value, {
+    httpOnly: true, sameSite: "lax", secure: await isSecureRequest(), maxAge: 400 * 24 * 3600, path: "/",
+  });
+  redirect("/kiosk");
 }

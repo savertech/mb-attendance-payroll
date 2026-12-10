@@ -1,10 +1,8 @@
 import Link from "next/link";
-import { isSecureRequest } from "@/lib/cookie-secure";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
-import { adminPunch, createKiosk, KIOSK_COOKIE } from "@/lib/manual-punch";
+import { adminPunch } from "@/lib/manual-punch";
 import { currentAccount, scheduleStores } from "@/lib/accounts";
 import { fmtTime } from "../../format";
 import { looksLikeProblem } from "@/lib/notice";
@@ -42,19 +40,7 @@ async function addPunch(formData: FormData) {
   redirect(back(view, "Time entry saved"));
 }
 
-async function setupKiosk(formData: FormData) {
-  "use server";
-  const { stores } = await reachableStores();
-  const storeId = String(formData.get("store_id") ?? "");
-  if (!stores.some((s) => s.id === storeId)) redirect(back(String(formData.get("view") ?? ""), "Choose a store for the time clock"));
-  const value = await createKiosk(storeId);
-  (await cookies()).set(KIOSK_COOKIE, value, {
-    httpOnly: true, sameSite: "lax", secure: await isSecureRequest(), maxAge: 400 * 24 * 3600, path: "/",
-  });
-  redirect("/kiosk");
-}
-
-/** Payroll → Manual Time Entry: store time clock set-up, staff time entries, and recent kiosk/manual punches. */
+/** Payroll → Manual Time Entry: staff time entries and recent kiosk/manual punches. */
 export default async function ManualTimeEntry({ searchParams }: { searchParams: Promise<{ store?: string; msg?: string }> }) {
   const { store: storeParam = "", msg } = await searchParams;
   const { stores } = await reachableStores();
@@ -89,21 +75,6 @@ export default async function ManualTimeEntry({ searchParams }: { searchParams: 
       </form>
 
       <section className="card stack">
-        <h2>Store time clock</h2>
-        <p className="muted">Open this page on the store&apos;s phone or tablet, choose the store and press the button. That device becomes the time clock: staff enter their employee ID and PIN to clock in and out. Then sign out of the admin account on it.</p>
-        <form action={setupKiosk} className="toolbar" key={`k${store}`}>
-          <input type="hidden" name="view" value={store} />
-          <label>Store
-            <select name="store_id" defaultValue={store} required>
-              <option value="" disabled>Choose a store</option>
-              {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </label>
-          <button type="submit">Use this device as the store time clock</button>
-        </form>
-      </section>
-
-      <section className="card stack">
         <h2>Add a time entry</h2>
         <p className="muted">For a forgotten clock-in or clock-out. Each entry records who added it and why.</p>
         <form action={addPunch} className="toolbar">
@@ -125,7 +96,7 @@ export default async function ManualTimeEntry({ searchParams }: { searchParams: 
         </form>
       </section>
 
-      <p className="muted">Employee PINs and device IDs are under <Link className="link" href={`/employees/pins${store ? `?store=${store}` : ""}`}>Employees → Pins and Device IDs</Link>.</p>
+      <p className="muted">To set up a store phone or tablet as a time clock, go to <Link className="link" href="/devices">Devices → Store time clock</Link>. Employee PINs and device IDs are under <Link className="link" href={`/employees/pins${store ? `?store=${store}` : ""}`}>Employees → Pins and Device IDs</Link>.</p>
 
       <h2>Recent kiosk and manual entries</h2>
       <div className="table-wrap">

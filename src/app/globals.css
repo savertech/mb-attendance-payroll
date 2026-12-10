@@ -484,9 +484,9 @@ td.punches .punch { white-space: nowrap; }
 @media print { .notice { animation: none; } }
 
 /* Dashboard store cards: slightly bold, lightly coloured border with a soft tint at the top. */
-:root { --store-border: #a9c8f2; --store-tint: #eef5ff; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --store-border: #34557f; --store-tint: #17263b; } }
-:root[data-theme="dark"] { --store-border: #34557f; --store-tint: #17263b; }
-.card.store-card { border: 2px solid var(--store-border); background: linear-gradient(180deg, var(--store-tint) 0, var(--surface) 90px); }
+:root { --store-border: #a9c8f2; --store-tint: #d9e8fd; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --store-border: #34557f; --store-tint: #1d3452; } }
+:root[data-theme="dark"] { --store-border: #34557f; --store-tint: #1d3452; }
+.card.store-card { border: 2px solid var(--store-border); background: linear-gradient(180deg, var(--store-tint) 0, var(--surface) 150px); }
 a.card.store-card:hover { border-color: var(--accent); }
 @media print { .card.store-card { background: var(--surface); } }

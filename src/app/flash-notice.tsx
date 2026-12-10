@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 
-/** A highlighted notice (red error or green success) that flashes and then disappears after `seconds`. */
+/** A highlighted notice (red error or green success, with an icon) that blinks or pulses, then disappears after `seconds`. */
 export function FlashNotice({ text, seconds = 10, kind = "error" }: { text: string; seconds?: number; kind?: "error" | "success" }) {
   const [show, setShow] = useState(true);
   useEffect(() => {
@@ -11,8 +11,13 @@ export function FlashNotice({ text, seconds = 10, kind = "error" }: { text: stri
   }, [text, seconds]);
   if (!show) return null;
   return (
-    <p className={`notice ${kind} flash`} role={kind === "error" ? "alert" : "status"} style={{ animationIterationCount: Math.round(seconds / 0.6) }}>
-      <strong>{kind === "error" ? "⚠" : "✓"} {text}</strong>
+    <p
+      className={`notice ${kind} flash`}
+      role={kind === "error" ? "alert" : "status"}
+      // Errors keep blinking until they disappear; successes pop in and pulse (globals.css).
+      style={kind === "error" ? { animation: `notice-in .35s ease-out, notice-flash .6s ease-in-out .35s ${Math.round(seconds / 0.6)}` } : undefined}
+    >
+      {text}
     </p>
   );
 }

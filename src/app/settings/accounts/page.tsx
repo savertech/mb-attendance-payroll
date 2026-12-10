@@ -124,7 +124,7 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
   return (
     <>
       <p className="muted">Admins manage accounts. Users can do everything else. Scheduling supervisors can only build schedules for their stores (hold Ctrl to pick several).</p>
-      {sp.msg && <p className="notice">{sp.msg}</p>}
+      {sp.msg && <p className="notice success">{sp.msg}</p>}
       {sp.error && <p className="notice error">{sp.error}</p>}
       <form action={create} className="card stack">
         <h2>Create account</h2>

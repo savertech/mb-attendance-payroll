@@ -58,7 +58,7 @@ export default async function PayrollCutoffSettings({ searchParams }: { searchPa
 
   return (
     <>
-      {sp.msg && <p className="notice">{sp.msg}</p>}
+      {sp.msg && <p className="notice success">{sp.msg}</p>}
       {(sp.error || problems.length > 0) && <p className="notice error">{sp.error ?? problems.join(" ")}</p>}
       <section className="card stack">
         <h2>Payroll cut-off days</h2>

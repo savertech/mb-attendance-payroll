@@ -60,7 +60,7 @@ export default async function DeductionTypes({ searchParams }: { searchParams: P
 
   return (
     <>
-      {sp.msg && <p className="notice">{sp.msg}</p>}
+      {sp.msg && <p className="notice success">{sp.msg}</p>}
       {sp.error && <p className="notice error">{sp.error}</p>}
       <section className="card stack">
         <h2>Deduction types</h2>

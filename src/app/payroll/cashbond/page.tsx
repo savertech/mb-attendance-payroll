@@ -52,7 +52,7 @@ export default async function CashBond({ searchParams }: { searchParams: Promise
         (set under <Link className="link" href="/payroll/deductions">Deductions</Link>) on finalized payrolls. Amounts on payrolls not yet
         finalized are shown as pending. When someone resigns, open their name and use <b>Return CashBond</b> to record the refund.
       </p>
-      {q.msg && <p className={`notice${q.err ? " error" : ""}`}>{q.msg}</p>}
+      {q.msg && <p className={`notice ${q.err ? "error" : "success"}`}>{q.msg}</p>}
       <form className="toolbar no-print" key={`${store}|${showResigned}`}>
         <label>Store
           <select name="store" defaultValue={store}>

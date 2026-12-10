@@ -75,7 +75,10 @@ export async function pullFromDevice(ip: string, port = 4370): Promise<LanPull> 
       await zk.createSocket();
     } catch (e) {
       throw new Error(
-        `Could not reach the device (${errText(e)}). Check the IP on the device (Menu → Comm. → Ethernet), that this server PC is on the same network, and port ${port}.`,
+        `Could not reach the device (${errText(e)}). Check the IP on the device (Menu → Comm. → Ethernet) and that this server PC is on the same network.` +
+          (port === 4370
+            ? " On the device, Menu → Comm. → PC Connection should show port 4370 and Comm Key 0 (a Comm Key password blocks the pull)."
+            : ` Port ${port} is unusual: ZKTeco devices use 4370 (Menu → Comm. → PC Connection).`),
       );
     }
     const info = await zk.getInfo().catch(() => null);

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { loadBoard } from "@/lib/queries";
 import { Refresher } from "./refresher";
-import { fmtNow, fmtTime } from "./format";
+import { fmtTime } from "./format";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,6 @@ export default async function Home() {
       <Refresher />
       <div className="head page-head">
         <h1>All stores</h1>
-        <span className="muted">As of {fmtNow(now)} · refreshes every minute</span>
       </div>
 
       <section className="kpis">

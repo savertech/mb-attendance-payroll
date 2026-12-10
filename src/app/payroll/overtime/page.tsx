@@ -12,6 +12,7 @@ import { EMPLOYEE_OT_JOIN, ensureOvertimeRates, OT_UNIT_LABEL } from "@/lib/pay-
 import { overtimePayFor } from "@/lib/payroll";
 import { currentAccount } from "@/lib/accounts";
 import { can } from "@/lib/permissions";
+import { looksLikeProblem } from "@/lib/notice";
 
 export const dynamic = "force-dynamic";
 
@@ -106,7 +107,7 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
         Overtime approvals: only approved minutes are paid, at the overtime rate on <Link className="link" href="/settings/rates">Settings → Rates</Link>
         {" "}linked to each employee&apos;s Rate type (whole hours or 30-minute blocks per day; no overtime rate = not paid). Recompute payroll after deciding.
       </p>
-      {msg && <p className="notice">{msg}</p>}
+      {msg && <p className={`notice ${looksLikeProblem(msg) ? "error" : "success"}`}>{msg}</p>}
       {!allowed && <p className="notice">Your account can view overtime but not approve or reject it (Settings → Accounts → Role Access).</p>}
       <FilterForm className="toolbar no-print">
         <label>Store

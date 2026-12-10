@@ -53,7 +53,7 @@ export default async function EditEmployee({ params, searchParams }: { params: P
           {" · "}time clock PIN {stats.has_pin ? "set" : "not set"} (<Link className="link" href={`/stores/${String(e.store_id)}/manual`}>manage</Link>)
         </span>
       </div>
-      {saved && <p className="notice">Saved.</p>}
+      {saved && <p className="notice success">Saved.</p>}
       <EmployeeForm readOnly={!(await can(me, "employees.edit"))} allowCustom={await can(me, "employees.customRate")} id={id} initial={initial} stores={stores} shifts={shifts} statuses={statuses} rates={rates} otRates={otRates} />
       {me?.role === "admin" && (
         <DeleteEmployee

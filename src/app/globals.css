@@ -2,6 +2,7 @@
   --bg: #f6f7f9; --surface: #ffffff; --text: #16191d; --muted: #5d6670; --line: #e3e6ea;
   --accent: #1f6feb; --good: #1a7f37; --good-bg: #e6f4ea; --warn: #9a6700; --warn-bg: #fff4d6;
   --bad: #c62828; --bad-bg: #fde7e7; --chip: #eef1f4; --danger-fill: #c62828;
+  --info: #0b57d0; --info-bg: #e3eefd;
 }
 /* Dark colours: follow the device unless the top-bar toggle picked light or dark (html[data-theme]). */
 @media (prefers-color-scheme: dark) {
@@ -9,6 +10,7 @@
     --bg: #0f1216; --surface: #171b21; --text: #e7eaee; --muted: #9aa4af; --line: #2a3038;
     --accent: #58a6ff; --good: #56d364; --good-bg: #14301c; --warn: #e3b341; --warn-bg: #3a2e0f;
     --bad: #ff7b72; --bad-bg: #3d1716; --chip: #222831; --danger-fill: #da3633;
+    --info: #79b8ff; --info-bg: #10263f;
     color-scheme: dark;
   }
 }
@@ -16,6 +18,7 @@
   --bg: #0f1216; --surface: #171b21; --text: #e7eaee; --muted: #9aa4af; --line: #2a3038;
   --accent: #58a6ff; --good: #56d364; --good-bg: #14301c; --warn: #e3b341; --warn-bg: #3a2e0f;
   --bad: #ff7b72; --bad-bg: #3d1716; --chip: #222831; --danger-fill: #da3633;
+  --info: #79b8ff; --info-bg: #10263f;
   color-scheme: dark;
 }
 :root[data-theme="light"] { color-scheme: light; }
@@ -25,6 +28,7 @@
     --bg: #ffffff; --surface: #ffffff; --text: #16191d; --muted: #5d6670; --line: #e3e6ea;
     --accent: #1f6feb; --good: #1a7f37; --good-bg: #e6f4ea; --warn: #9a6700; --warn-bg: #fff4d6;
     --bad: #c62828; --bad-bg: #fde7e7; --chip: #eef1f4; --danger-fill: #c62828;
+  --info: #0b57d0; --info-bg: #e3eefd;
     color-scheme: light;
   }
 }
@@ -107,7 +111,6 @@ form.inline, span.inline { display: inline-flex; flex-wrap: wrap; align-items: c
 .card.stack { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
 .card.stack h2 { margin: 0; }
 .card.stack p { margin: 0; }
-.notice { background: var(--chip); padding: 8px 12px; border-radius: 8px; }
 .kiosk { max-width: 420px; margin: 24px auto; text-align: center; display: flex; flex-direction: column; gap: 6px; }
 .kiosk .clock { font-size: 48px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .kiosk-form { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; text-align: left; }
@@ -121,7 +124,6 @@ form.inline, span.inline { display: inline-flex; flex-wrap: wrap; align-items: c
 code { background: var(--chip); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
 .logout { display: flex; align-items: center; gap: 12px; }
 .narrow { max-width: 420px; }
-.notice.error { background: var(--bad-bg); }
 tr.inactive td { opacity: .6; }
 a.button { display: inline-block; padding: 7px 14px; border-radius: 8px; background: var(--accent); color: #fff; margin-left: auto; }
 .emp-form { display: flex; flex-direction: column; gap: 14px; max-width: 960px; }
@@ -214,7 +216,6 @@ details.row-edit summary::-webkit-details-marker { display: none; }
 details.row-edit[open] { text-align: left; white-space: normal; min-width: 220px; }
 details.row-edit form { margin-top: 8px; }
 details.row-edit label { display: flex; flex-direction: column; gap: 4px; }
-.notice.warn-notice { background: var(--warn-bg); color: var(--warn); }
 .duty-day h3 { margin: 18px 0 6px; font-size: 15px; }
 .duty-day .table-wrap { max-width: 420px; }
 .type-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -339,12 +340,6 @@ button.secondary.small-btn { padding: 4px 12px; font-size: 13px; }
 .auto-match input { width: 18px; height: 18px; }
 .auto-match span { font-size: 15px; }
 
-/* Error notice that flashes a few times so a failed action is not missed. */
-.notice.error { color: var(--bad); border: 1px solid var(--bad); }
-.notice.flash { animation: notice-flash 0.6s ease-in-out 4; }
-@keyframes notice-flash { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { .notice.flash { animation: none; } }
-.notice.success { background: var(--good-bg); color: var(--good); border: 1px solid var(--good); }
 .row-with-delete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .row-with-delete { border-bottom: 1px solid var(--line); }
 .row-with-delete > .row-form { flex: 0 1 auto; border-bottom: 0; }
@@ -452,3 +447,34 @@ td.punches .punch { white-space: nowrap; }
 .tile-list .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 @media (max-width: 640px) { .tiles { grid-template-columns: repeat(2, 1fr); gap: 10px; } .tile-num { font-size: 28px; } .tile-icon { width: 44px; height: 44px; } .tile-icon svg { width: 22px; height: 22px; } }
 @media print { .tile { box-shadow: none; } .tile-more { display: none; } }
+
+/* Status notices: coloured by type with an icon badge, so a save or a problem is easy to spot.
+   info (default, blue) · success (green ✓) · error (red !) · warn-notice (amber ⚠).
+   Success and error notices pop in and pulse a few times when they appear. */
+.notice {
+  --n: var(--info); --n-bg: var(--info-bg);
+  position: relative; margin: 12px 0; padding: 10px 14px 10px 44px; border-radius: 8px;
+  background: var(--n-bg); color: var(--text); border: 1px solid var(--n); border-left-width: 6px;
+}
+.notice::before {
+  content: "i"; position: absolute; left: 12px; top: 9px; width: 22px; height: 22px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--n); color: var(--surface);
+  font: 700 14px/1 system-ui, sans-serif;
+}
+.notice.success { --n: var(--good); --n-bg: var(--good-bg); color: var(--good); font-weight: 600; }
+.notice.success::before { content: "✓"; }
+.notice.error { --n: var(--bad); --n-bg: var(--bad-bg); color: var(--bad); font-weight: 600; }
+.notice.error::before { content: "!"; }
+.notice.warn-notice { --n: var(--warn); --n-bg: var(--warn-bg); color: var(--warn); }
+.notice.warn-notice::before { content: "⚠"; font-size: 12px; }
+.notice.success, .notice.error { animation: notice-in .35s ease-out, notice-pulse 1.1s ease-out .35s 3; }
+/* FlashNotice errors keep blinking until they disappear (iteration count set inline). */
+.notice.error.flash { animation: notice-in .35s ease-out, notice-flash .6s ease-in-out .35s 4; }
+@keyframes notice-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes notice-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--n) 55%, transparent); }
+  100% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--n) 0%, transparent); }
+}
+@keyframes notice-flash { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .notice, .notice.error.flash { animation: none !important; } }
+@media print { .notice { animation: none; } }

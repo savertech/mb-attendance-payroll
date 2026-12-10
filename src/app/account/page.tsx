@@ -25,8 +25,8 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   return (
     <>
       <div className="head"><h1>My account</h1><span className="muted">{me.displayName} · {me.username} · {me.role === "admin" ? "Admin" : "User"}</span></div>
-      {me.mustChangePassword && <p className="notice">Please choose your own password before continuing.</p>}
-      {sp.saved && <p className="notice">Password changed. You were signed out on other devices.</p>}
+      {me.mustChangePassword && <p className="notice warn-notice">Please choose your own password before continuing.</p>}
+      {sp.saved && <p className="notice success">Password changed. You were signed out on other devices.</p>}
       <form action={change} className="card stack narrow">
         <h2>Change password</h2>
         <label>Current password<input type="password" name="current" autoComplete="current-password" required /></label>

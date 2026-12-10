@@ -30,7 +30,7 @@ export function LanPull({ recentIps, devices }: { recentIps: string[]; devices: 
         <button type="submit" disabled={pending}>{pending ? "Pulling… (up to a minute)" : "Pull punches now"}</button>
       </form>
       {r && (
-        <div className={r.error ? "warnbox" : "notice"} role="status">
+        <div className={r.error ? "warnbox" : "notice success"} role="status">
           {r.error ? <>{r.ip && <b>{r.ip}: </b>}{r.error}</> : (
             <>
               <b>{r.device ? `${r.device} (${r.ip})` : r.ip}:</b>{" "}

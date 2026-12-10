@@ -10,6 +10,7 @@ import { unknownAdmsAttempts } from "@/lib/adms";
 import { cookies } from "next/headers";
 import { LanPull } from "./lan-pull";
 import { isPrivateLanIp, LAN_IPS_COOKIE } from "@/lib/zk-lan";
+import { looksLikeProblem } from "@/lib/notice";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +43,7 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
   return (
     <>
       <div className="head"><h1>Devices</h1></div>
-      {msg && <p className="notice">{msg}</p>}
+      {msg && <p className={`notice ${looksLikeProblem(msg) ? "error" : "success"}`}>{msg}</p>}
       <section className="card stack">
         <h2>Connect a ZKTeco device over the network</h2>
         <p className="muted">

@@ -7,6 +7,7 @@ import { sql } from "@/lib/db";
 import { adminPunch, createKiosk, hashPin, isValidPin, KIOSK_COOKIE } from "@/lib/manual-punch";
 import { currentAccount } from "@/lib/accounts";
 import { fmtTime } from "../../../format";
+import { looksLikeProblem } from "@/lib/notice";
 
 export const dynamic = "force-dynamic";
 
@@ -86,7 +87,7 @@ export default async function Manual({ params, searchParams }: { params: Promise
     <>
       <Link href={`/stores/${id}`} className="muted">← {store.name}</Link>
       <div className="head"><h1>Manual time entry, PINs and device IDs</h1><span className="muted">{store.name}</span></div>
-      {msg && <p className="notice">{msg}</p>}
+      {msg && <p className={`notice ${looksLikeProblem(msg) ? "error" : "success"}`}>{msg}</p>}
 
       <section className="card stack">
         <h2>Store time clock</h2>

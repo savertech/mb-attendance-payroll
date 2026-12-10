@@ -83,7 +83,7 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
         Extra deductions per employee, such as cash shortages, damages or uniforms. They come off the cutoff you pick and show on the
         payslip with their remarks. Government contributions and cash advances are handled separately.
       </p>
-      {q.msg && <p className={`notice${q.err ? " error" : ""}`}>{q.msg}</p>}
+      {q.msg && <p className={`notice ${q.err ? "error" : "success"}`}>{q.msg}</p>}
 
       <section className="card stack">
         <h2>Add a deduction</h2>

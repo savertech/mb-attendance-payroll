@@ -135,7 +135,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
         <span className="muted">Pick a shift or Day off for each person. “Default” follows the employee&apos;s usual shift and rest days.</span>
       </div>
       <h1 className="print-only">{store.name} schedule, week of {fmt(dates[0])}</h1>
-      {sp.msg && <p className="notice no-print">{sp.msg}</p>}
+      {sp.msg && <p className="notice success no-print">{sp.msg}</p>}
       {sp.error && <p className="notice error no-print">{sp.error}</p>}
       <div className="toolbar no-print">
         <FilterForm className="inline">

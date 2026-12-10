@@ -26,7 +26,7 @@ export default async function StorePage({ params }: { params: Promise<{ id: stri
       <div className="head">
         <h1>{store.name}</h1>
         <span className="muted">{store.area} · As of {fmtNow(now)}</span>
-        <Link href={`/stores/${id}/manual`} className="link">Manual time entry, PINs and time clock →</Link>
+        <Link href={`/stores/${id}/manual`} className="link">Manual time entry and time clock →</Link>
       </div>
       <section className="kpis">
         <div className="kpi"><span>On duty</span><b>{store.onDuty}</b></div>

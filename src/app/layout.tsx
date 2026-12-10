@@ -20,13 +20,13 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <Link href="/" className="brand"><span className="brand-mark" aria-hidden="true">MB</span>MB Attendance</Link>
           {user && <MainNav role={user.role} />}
           <div className="theme-slot no-print"><ThemeToggle /></div>
+          <LiveClock />
           {user && (<>
           <div className="logout">
             <Link href="/account" className="muted">{user.displayName}</Link>
             <form action="/logout" method="post"><button type="submit" className="secondary">Sign out</button></form>
           </div>
           </>)}
-          <LiveClock />
         </header>
         <main>{children}</main>
       </body>

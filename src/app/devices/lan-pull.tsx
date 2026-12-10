@@ -17,6 +17,10 @@ export function LanPull({ recentIps, devices }: { recentIps: string[]; devices: 
           <datalist id="zk-lan-ips">{recentIps.map((ip) => <option key={ip} value={ip} />)}</datalist>
         </label>
         <label>Port<input name="port" defaultValue={r?.port ?? "4370"} inputMode="numeric" size={6} /></label>
+        <label>Comm Key
+          <input name="comm_key" type="password" defaultValue={r?.commKey ?? ""} inputMode="numeric" autoComplete="off" size={8} placeholder="none"
+            title="Same number as on the device: Menu → Comm. → PC Connection → Comm Key. Leave empty if it is 0." />
+        </label>
         <label>Which device (optional)
           <select name="device_id" defaultValue={r?.deviceId ?? ""}>
             <option value="">Not registered</option>

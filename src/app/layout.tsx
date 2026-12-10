@@ -2,6 +2,7 @@ import "./globals.css";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { currentAccount } from "@/lib/accounts";
+import { LiveClock } from "./live-clock";
 import { MainNav } from "./main-nav";
 import { THEME_SCRIPT, ThemeToggle } from "./theme-toggle";
 
@@ -25,6 +26,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <form action="/logout" method="post"><button type="submit" className="secondary">Sign out</button></form>
           </div>
           </>)}
+          <LiveClock />
         </header>
         <main>{children}</main>
       </body>

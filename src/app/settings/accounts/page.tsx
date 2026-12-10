@@ -3,7 +3,7 @@ import { sql } from "@/lib/db";
 import { createAccount, currentAccount, MIN_PASSWORD, parseRole, resetPassword, setActive, setRole } from "@/lib/accounts";
 import { fmtTime } from "../../format";
 import { isPermissionKey, loadOverrides, PERMISSIONS, roleDefault, saveOverrides, type Override, type PermissionKey } from "@/lib/permissions";
-import { isMenuKey, loadMenuOverrides, MENUS, menuRoleDefault, saveMenuOverrides, settingsLockoutProblem, type MenuKey } from "@/lib/menu-access";
+import { isAccessKey, loadMenuOverrides, MENUS, menuRoleDefault, overrideFor, PAYROLL_SUBS, saveMenuOverrides, settingsLockoutProblem, type AccessKey } from "@/lib/menu-access";
 import { AccessTable, AccountPicker } from "./role-access";
 
 export const dynamic = "force-dynamic";
@@ -85,10 +85,10 @@ async function saveMenus(formData: FormData) {
   const id = String(formData.get("id") ?? "");
   const [a] = /^[0-9a-f-]{36}$/i.test(id) ? await sql<{ username: string }[]>`select username from accounts where id = ${id}` : [];
   if (!a) back("Menu Access not saved: account not found.", true);
-  const values: Partial<Record<MenuKey, Override>> = {};
+  const values: Partial<Record<AccessKey, Override>> = {};
   for (const [k, v] of formData.entries()) {
     const key = k.startsWith("menu:") ? k.slice(5) : "";
-    if (isMenuKey(key)) values[key] = v === "allow" || v === "deny" ? v : null;
+    if (isAccessKey(key)) values[key] = v === "allow" || v === "deny" ? v : null;
   }
   let problem: string | null = null;
   try {
@@ -212,7 +212,9 @@ export default async function Accounts({ searchParams }: { searchParams: Promise
               first="Menu"
               prefix="menu"
               roleName={ROLE_NAMES[accessRole]}
-              rows={MENUS.map((m) => ({ key: m.key, label: m.label, hint: "", value: menuOverrides[m.key] ?? null, roleDefault: menuRoleDefault(accessRole, m.key) }))}
+              rows={MENUS.map((m) => m.key === "payroll"
+                ? { group: m.key, label: m.label, hint: "Allow or Deny each Payroll sub-tab. Payroll shows in the top bar while at least one is allowed.", children: PAYROLL_SUBS.map((p) => ({ key: p.key, label: p.label, hint: "", value: overrideFor(menuOverrides, p.key), roleDefault: menuRoleDefault(accessRole, p.key) })) }
+                : { key: m.key, label: m.label, hint: "", value: overrideFor(menuOverrides, m.key), roleDefault: menuRoleDefault(accessRole, m.key) })}
             />
             <div><button type="submit">Save Menu Access</button></div>
           </form>

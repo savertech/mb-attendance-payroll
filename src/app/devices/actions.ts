@@ -7,6 +7,7 @@ import { currentAccount, scheduleStores } from "@/lib/accounts";
 import { createKiosk, KIOSK_COOKIE } from "@/lib/manual-punch";
 import { isSecureRequest } from "@/lib/cookie-secure";
 import { ensurePunchStore } from "@/lib/punch-store-column";
+import { queueCommands, resendCommands } from "@/lib/adms-commands";
 
 /** Delete a device. Punches it recorded are kept (attendance and payroll use them); they just lose the device link. */
 export async function deleteDevice(fd: FormData) {
@@ -77,4 +78,22 @@ export async function setupStoreClock(fd: FormData) {
     httpOnly: true, sameSite: "lax", secure: await isSecureRequest(), maxAge: 400 * 24 * 3600, path: "/",
   });
   redirect("/kiosk");
+}
+
+/** Ask an ADMS (Cloud Server) device to upload its stored punches for a date range again. Duplicates are skipped. */
+export async function resendPunches(fd: FormData) {
+  const back = (m: string): never => redirect("/devices?msg=" + encodeURIComponent(m));
+  const me = await currentAccount();
+  if (!me || me.role !== "admin") back("Only admins can ask a device to re-send punches.");
+  const id = String(fd.get("device_id") ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(id)) back("Pick a device.");
+  const fromStr = String(fd.get("from") ?? ""), toStr = String(fd.get("to") ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromStr) || !/^\d{4}-\d{2}-\d{2}$/.test(toStr)) back("Pick the first and last day.");
+  const from = new Date(`${fromStr}T00:00:00+08:00`), to = new Date(`${toStr}T23:59:59+08:00`);
+  if (isNaN(from.getTime()) || isNaN(to.getTime()) || from > to) back("The first day must be on or before the last day.");
+  const [d] = await sql<{ serial_no: string; vendor: string | null }[]>`select serial_no, vendor from devices where id = ${id}`;
+  if (!d || d.vendor !== "zkteco") back("That device is not a network (Cloud Server) device.");
+  await queueCommands(id, resendCommands(from, to));
+  revalidatePath("/devices");
+  back(`Asked device ${d.serial_no} to re-send its punches from ${fromStr} to ${toStr}. It picks this up within a minute while it is online; refresh this page to see the Punches count go up. Punches already in the system are skipped.`);
 }

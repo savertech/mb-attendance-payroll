@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
-import { fmtTime } from "../format";
+import { fmtNow, fmtTime } from "../format";
 import { currentAccount } from "@/lib/accounts";
 import { DeleteDevice } from "./delete-button";
 import { EditDevice } from "./edit-device";
@@ -9,7 +9,8 @@ import { ensurePunchStore } from "@/lib/punch-store-column";
 import { unknownAdmsAttempts } from "@/lib/adms";
 import { cookies } from "next/headers";
 import { LanPull } from "./lan-pull";
-import { setupStoreClock } from "./actions";
+import { resendPunches, setupStoreClock } from "./actions";
+import { recentCommands, recentTraffic, manilaStamp, type CommandRow } from "@/lib/adms-commands";
 import { scheduleStores } from "@/lib/accounts";
 import { isPrivateLanIp, LAN_IPS_COOKIE } from "@/lib/zk-lan";
 import { looksLikeProblem } from "@/lib/notice";
@@ -44,6 +45,17 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
   const [hostname, port] = host.split(":");
   const attempts = unknownAdmsAttempts();
   const recentIps = ((await cookies()).get(LAN_IPS_COOKIE)?.value ?? "").split(",").filter(isPrivateLanIp);
+  const network = devices.filter((d) => d.vendor === "zkteco");
+  const commands: Record<string, CommandRow[]> = {};
+  for (const d of network) commands[d.id] = await recentCommands(d.id, 4);
+  const traffic = isAdmin ? await recentTraffic(40) : [];
+  const today = manilaStamp(new Date()).slice(0, 10);
+  const monthAgo = manilaStamp(new Date(Date.now() - 30 * 86400_000)).slice(0, 10);
+  const when = (t: Date) => fmtNow(new Date(t));
+  const cmdState = (c: CommandRow) =>
+    c.done_at ? `device answered ${c.return_code === "0" ? "OK" : `code ${c.return_code}`} at ${when(c.done_at)}`
+    : c.sent_at ? `sent to the device at ${when(c.sent_at)}, waiting for its answer`
+    : "waiting for the device to come online";
   const httpsPort = process.env.ADMS_HTTPS_PORT ?? "3443"; // set by scripts/start.mjs; each installed copy has its own
   return (
     <>
@@ -63,6 +75,38 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
           <button type="submit">Save device</button>
         </form>
       </section>
+      {isAdmin && network.length > 0 && (
+        <section className="card stack">
+          <h2>Punches made before the device was connected? Ask it to send them again</h2>
+          <p className="muted">
+            A network device keeps every punch in its memory, even ones made while it had no internet. Pick the device and the days to
+            recover, then press the button. The next time the device checks in (within a minute while online) it uploads those punches
+            again. Punches already in the system are skipped, so this is safe to repeat. Check that the device&apos;s date and time were
+            right on those days (<b>Menu → System → Date Time</b>). If the Punches count does not go up after a few minutes, use{" "}
+            <a className="link" href="/import">Import attendance</a> with a USB download from the device instead.
+          </p>
+          <form action={resendPunches} className="toolbar">
+            <label>Device
+              <select name="device_id" required>
+                {network.map((d) => <option key={d.id} value={d.id}>{d.serial_no} · {d.store}</option>)}
+              </select>
+            </label>
+            <label>From<input type="date" name="from" defaultValue={monthAgo} max={today} required /></label>
+            <label>To<input type="date" name="to" defaultValue={today} required /></label>
+            <button type="submit">Ask device to re-send punches</button>
+          </form>
+          {network.some((d) => commands[d.id].length > 0) && (
+            <ul>
+              {network.flatMap((d) => commands[d.id].map((c) => (
+                <li key={c.id}>
+                  <b>{d.serial_no}</b>: {c.command.startsWith("DATA QUERY") ? "re-send punches" : c.command === "CHECK" ? "re-check its log" : c.command}
+                  {" "}(asked {when(c.created_at)}), {cmdState(c)}
+                </li>
+              )))}
+            </ul>
+          )}
+        </section>
+      )}
       <section className="card stack">
         <h2>Device without Cloud Server? Pull its punches over the network</h2>
         <p className="muted">
@@ -134,6 +178,27 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
           </tbody>
         </table>
       </div>
+      {isAdmin && traffic.length > 0 && (
+        <details className="card">
+          <summary>Recent messages from network devices (for troubleshooting)</summary>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>When</th><th>Serial</th><th>Request</th><th>Sent</th><th>Our answer</th></tr></thead>
+              <tbody>
+                {traffic.map((t, i) => (
+                  <tr key={i}>
+                    <td>{when(t.at)}</td>
+                    <td>{t.serial_no ?? "—"}</td>
+                    <td style={{ wordBreak: "break-all" }}><code>{t.method} {t.path}</code></td>
+                    <td><code style={{ whiteSpace: "pre-wrap", wordBreak: "break-all" }}>{t.body ? t.body.slice(0, 200) : ""}</code></td>
+                    <td><code style={{ whiteSpace: "pre-wrap" }}>{t.reply?.slice(0, 120)}</code></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
     </>
   );
 }

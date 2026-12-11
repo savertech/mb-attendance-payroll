@@ -50,6 +50,7 @@ h1 { font-size: 22px; margin: 0; } h2 { font-size: 17px; margin: 28px 0 10px; }
 .kpi b { font-size: 26px; font-variant-numeric: tabular-nums; }
 .kpi.warn b { color: var(--warn); } .kpi.bad b { color: var(--bad); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.board-line + .board-line { margin-top: 12px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; transition: border-color .15s; }
 .card:hover { border-color: var(--accent); }
 .card-head { display: flex; justify-content: space-between; gap: 8px; }

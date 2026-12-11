@@ -6,6 +6,7 @@ import { StatTile } from "./stat-tile";
 import type { BoardRow } from "@/lib/board";
 import { sql } from "@/lib/db";
 import { storeDeviceStatus, type StoreDevice } from "@/lib/device-status";
+import { boardLines } from "@/lib/store-board-order";
 
 export const dynamic = "force-dynamic";
 
@@ -78,8 +79,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
         </section>
       )}
 
-      <section className="grid">
-        {summaries.map((s) => (
+      {boardLines(summaries).map((line) => (
+      <section className="grid board-line" key={line[0].boardRow ?? "rest"}>
+        {line.map((s) => (
           <Link key={s.id} href={`/stores/${s.id}`} className="card store-card">
             <div className="card-head">
               {(() => {
@@ -138,6 +140,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
           </Link>
         ))}
       </section>
+      ))}
 
       {late.length > 0 && (
         <section>

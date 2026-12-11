@@ -5,6 +5,7 @@ import { currentAccount } from "@/lib/accounts";
 import { loadAutoMatchShift, saveAutoMatchShift } from "@/lib/attendance-settings";
 import { FlashNotice } from "../../flash-notice";
 import { DeleteRow } from "./delete-button";
+import { ensureStoreBoardOrder } from "@/lib/store-board-order";
 
 export const dynamic = "force-dynamic";
 
@@ -25,13 +26,19 @@ async function saveStore(fd: FormData) {
   const grace = int(fd.get("grace_minutes"), 0, 120);
   const minOt = int(fd.get("min_overtime_minutes"), 0, 240);
   const active = fd.get("active") !== "0";
+  const opt = (k: string) => (String(fd.get(k) ?? "").trim() === "" ? null : int(fd.get(k), 1, 99));
+  const boardRow = opt("board_row"), boardPos = opt("board_position");
   if (!/^[A-Z0-9-]{1,10}$/.test(code) || !name) back("Store needs a short code (letters/numbers) and a name.", true);
   if (grace === null || minOt === null) back("Grace and minimum OT must be whole minutes.", true);
+  for (const k of ["board_row", "board_position"]) {
+    if (String(fd.get(k) ?? "").trim() !== "" && opt(k) === null) back("Row and Position must be whole numbers from 1 to 99, or left empty.", true);
+  }
+  await ensureStoreBoardOrder();
   try {
     if (/^[0-9a-f-]{36}$/i.test(id)) {
-      await sql`update stores set code = ${code}, name = ${name}, area = ${area}, grace_minutes = ${grace}, min_overtime_minutes = ${minOt}, active = ${active} where id = ${id}`;
+      await sql`update stores set code = ${code}, name = ${name}, area = ${area}, grace_minutes = ${grace}, min_overtime_minutes = ${minOt}, active = ${active}, board_row = ${boardRow}, board_position = ${boardPos} where id = ${id}`;
     } else {
-      await sql`insert into stores (code, name, area, grace_minutes, min_overtime_minutes) values (${code}, ${name}, ${area}, ${grace}, ${minOt})`;
+      await sql`insert into stores (code, name, area, grace_minutes, min_overtime_minutes, board_row, board_position) values (${code}, ${name}, ${area}, ${grace}, ${minOt}, ${boardRow}, ${boardPos})`;
     }
   } catch (e) {
     if ((e as { code?: string }).code === "23505") back(`Store code ${code} is already used.`, true);
@@ -75,8 +82,10 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const me = await currentAccount();
   const isAdmin = me?.role === "admin";
-  const stores = await sql<{ id: string; code: string; name: string; area: string | null; grace_minutes: number; min_overtime_minutes: number; active: boolean; staff: number }[]>`
-    select s.*, (select count(*)::int from employees e where e.store_id = s.id and e.active) as staff from stores s order by s.active desc, s.name`;
+  await ensureStoreBoardOrder();
+  const stores = await sql<{ id: string; code: string; name: string; area: string | null; grace_minutes: number; min_overtime_minutes: number; active: boolean; board_row: number | null; board_position: number | null; staff: number }[]>`
+    select s.*, (select count(*)::int from employees e where e.store_id = s.id and e.active) as staff from stores s
+    order by s.active desc, s.board_row nulls last, s.board_position nulls last, s.name`;
   const shifts = await sql<{ id: string; name: string; start_time: string; end_time: string; break_minutes: number; active: boolean; staff: number }[]>`
     select sh.id, sh.name, to_char(sh.start_time, 'HH24:MI') as start_time, to_char(sh.end_time, 'HH24:MI') as end_time, sh.break_minutes, sh.active,
            (select count(*)::int from employees e where e.shift_id = sh.id and e.active) as staff
@@ -92,6 +101,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       <input name="area" defaultValue={s?.area ?? ""} placeholder="Area / city" aria-label="Area" />
       <label className="mini">Grace<input name="grace_minutes" type="number" min={0} max={120} defaultValue={s?.grace_minutes ?? 15} className="xs" /></label>
       <label className="mini">Min OT<input name="min_overtime_minutes" type="number" min={0} max={240} defaultValue={s?.min_overtime_minutes ?? 30} className="xs" /></label>
+      <label className="mini" title="Dashboard row: 1 = top row">Row<input name="board_row" type="number" min={1} max={99} defaultValue={s?.board_row ?? ""} placeholder="–" className="xs" /></label>
+      <label className="mini" title="Place in the row, counted left to right: 1 = leftmost">Position<input name="board_position" type="number" min={1} max={99} defaultValue={s?.board_position ?? ""} placeholder="–" className="xs" /></label>
       {s && <select name="active" defaultValue={s.active ? "1" : "0"} aria-label="Status"><option value="1">Open</option><option value="0">Closed</option></select>}
       <button type="submit" className={s ? "secondary" : ""}>{s ? "Save" : "Add store"}</button>
       {s && <span className="muted">{s.staff} staff</span>}
@@ -121,7 +132,10 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       {sp.error && <FlashNotice text={sp.error} kind="error" />}
       <section className="card stack">
         <h2>Stores</h2>
-        <p className="muted">Grace = minutes late before it counts as late. Min OT = shortest overtime that counts.</p>
+        <p className="muted">Grace = minutes late before it counts as late. Min OT = shortest overtime that counts.
+          Row and Position set where the store's card sits on the dashboard: Row 1 is the top row, and Position counts left to right
+          (1 = leftmost). Each row starts on a new line. If a row has more cards than fit across the screen, the extra cards wrap
+          to the next line. Stores with no Row go at the bottom, in name order.</p>
         {stores.map((s) => storeRow(s))}
         <h3>New store</h3>
         {storeRow()}

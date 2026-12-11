@@ -58,3 +58,14 @@ describe("tables", () => {
     expect(parseByName("export.csv", "No.,Time\n5,2026-11-30 08:00").punches).toHaveLength(1);
   });
 });
+
+describe("parseAttLog key=value lines (newer ADMS firmware)", () => {
+  it("reads PIN/DateTime and pin/time fields and an ATTLOG prefix", () => {
+    const r = parseAttLog("ATTLOG PIN=1006\tDateTime=2026-12-10 07:58:03\tVerified=15\tStatus=0\npin=1007\ttime=2026-12-10 08:02:00\n");
+    expect(r.skipped).toEqual([]);
+    expect(r.punches.map((p) => [p.userId, p.time.toISOString()])).toEqual([
+      ["1006", "2026-12-09T23:58:03.000Z"],
+      ["1007", "2026-12-10T00:02:00.000Z"],
+    ]);
+  });
+});

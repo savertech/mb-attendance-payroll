@@ -45,13 +45,29 @@ export function parseLocalDateTime(dateStr: string, timeStr?: string): Date | nu
   return back.getUTCMonth() + 1 === mo && back.getUTCDate() === d ? t : null;
 }
 
+/** Newer firmware sends "PIN=1006\tDateTime=2026-12-11 08:01:22\t..." (or pin=/time=) instead of plain columns. */
+function keyValuePunch(line: string): ParsedPunch | null {
+  if (!line.includes("=")) return null;
+  const f = new Map<string, string>();
+  for (const part of line.split("\t")) {
+    const eq = part.indexOf("=");
+    if (eq > 0) f.set(part.slice(0, eq).trim().toLowerCase(), part.slice(eq + 1).trim());
+  }
+  const userId = f.get("pin") ?? f.get("userid") ?? f.get("user_id");
+  const when = f.get("datetime") ?? f.get("time") ?? f.get("checktime");
+  const time = when ? parseLocalDateTime(when) : null;
+  return userId && time ? { userId, time } : null;
+}
+
 /** attlog.dat / ADMS ATTLOG lines. */
 export function parseAttLog(text: string): ParseResult {
   const punches: ParsedPunch[] = [];
   const skipped: ParseResult["skipped"] = [];
   text.split(/\r?\n/).forEach((raw, i) => {
-    const line = raw.trim();
+    const line = raw.trim().replace(/^ATTLOG\s+/i, "");
     if (!line) return;
+    const kv = keyValuePunch(line);
+    if (kv) return void punches.push(kv);
     const m = line.match(/^(\S+)[\t ]+(\d{4}-\d{1,2}-\d{1,2})[\t ]+(\d{1,2}:\d{2}(?::\d{2})?)/);
     const time = m ? parseLocalDateTime(m[2], m[3]) : null;
     if (!m || !time) skipped.push({ line: i + 1, text: line.slice(0, 120) });

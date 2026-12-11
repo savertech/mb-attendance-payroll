@@ -10,7 +10,7 @@ import { unknownAdmsAttempts } from "@/lib/adms";
 import { cookies } from "next/headers";
 import { LanPull } from "./lan-pull";
 import { resendPunches, setupStoreClock } from "./actions";
-import { recentCommands, recentTraffic, manilaStamp, type CommandRow } from "@/lib/adms-commands";
+import { AUTO_DAYS, AUTO_EVERY_MS, OFFLINE_GAP_MS, recentCommands, recentTraffic, manilaStamp, type CommandRow } from "@/lib/adms-commands";
 import { scheduleStores } from "@/lib/accounts";
 import { isPrivateLanIp, LAN_IPS_COOKIE } from "@/lib/zk-lan";
 import { looksLikeProblem } from "@/lib/notice";
@@ -85,6 +85,11 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
             right on those days (<b>Menu → System → Date Time</b>). If the Punches count does not go up after a few minutes, use{" "}
             <a className="link" href="/import">Import attendance</a> with a USB download from the device instead.
           </p>
+          <p className="muted">
+            <b>Automatic catch-up:</b> the app also does this by itself. Every {AUTO_EVERY_MS / 3600_000} hours it asks each network device
+            for its last {AUTO_DAYS} days of punches, and when a device comes back after being offline (no internet or no power) for more
+            than {OFFLINE_GAP_MS / 60_000} minutes it asks for everything since it went quiet. You only need the button for older days.
+          </p>
           <form action={resendPunches} className="toolbar">
             <label>Device
               <select name="device_id" required>
@@ -99,7 +104,7 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
             <ul>
               {network.flatMap((d) => commands[d.id].map((c) => (
                 <li key={c.id}>
-                  <b>{d.serial_no}</b>: {c.command.startsWith("DATA QUERY") ? "re-send punches" : c.command === "CHECK" ? "re-check its log" : c.command}
+                  <b>{d.serial_no}</b>: {c.command.startsWith("DATA QUERY") ? (c.auto ? "automatic catch-up" : "re-send punches") : c.command === "CHECK" ? "re-check its log" : c.command}
                   {" "}(asked {when(c.created_at)}), {cmdState(c)}
                 </li>
               )))}

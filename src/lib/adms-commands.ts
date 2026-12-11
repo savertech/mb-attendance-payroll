@@ -16,6 +16,7 @@ create table if not exists device_commands (
   done_at timestamptz,
   return_code text
 );
+alter table device_commands add column if not exists auto boolean not null default false;
 create index if not exists device_commands_pending on device_commands (device_id) where sent_at is null;
 create table if not exists device_traffic (
   id bigserial primary key,
@@ -55,9 +56,41 @@ export function resendCommands(from: Date, to: Date): string[] {
   ];
 }
 
-export async function queueCommands(deviceId: string, commands: string[]) {
+export async function queueCommands(deviceId: string, commands: string[], auto = false) {
   await ensureDeviceCommands();
-  for (const c of commands) await sql`insert into device_commands (device_id, command) values (${deviceId}, ${c})`;
+  for (const c of commands) await sql`insert into device_commands (device_id, command, auto) values (${deviceId}, ${c}, ${auto})`;
+}
+
+/** A device that was silent this long was offline (no internet or no power), so it is asked for what it took meanwhile. */
+export const OFFLINE_GAP_MS = 10 * 60_000;
+/** Besides that, every device is asked for its last few days this often, in case an outage went unnoticed. */
+export const AUTO_EVERY_MS = 6 * 3600_000;
+export const AUTO_DAYS = 3;
+
+/**
+ * Decide whether to ask the device to re-send punches by itself. Returns the time range to ask for, or null.
+ * lastAuto: when the last automatic request was queued (null if never).
+ */
+export function autoCatchUpRange(now: Date, prevSeen: Date | null, lastAuto: Date | null): { from: Date; to: Date } | null {
+  const to = new Date(now.getTime() + 3600_000); // a little ahead, in case the device clock runs fast
+  if (prevSeen && now.getTime() - prevSeen.getTime() > OFFLINE_GAP_MS) {
+    const from = new Date(Math.max(prevSeen.getTime() - 3600_000, now.getTime() - 31 * 86400_000));
+    return { from, to };
+  }
+  if (!lastAuto || now.getTime() - lastAuto.getTime() > AUTO_EVERY_MS) {
+    return { from: new Date(now.getTime() - AUTO_DAYS * 86400_000), to };
+  }
+  return null;
+}
+
+/** Called on each device poll: queues an automatic "re-send punches" when the device was offline or it is time again. */
+export async function autoCatchUp(deviceId: string, prevSeen: Date | null, now = new Date()) {
+  await ensureDeviceCommands();
+  const [last] = await sql<{ created_at: Date; sent_at: Date | null }[]>`
+    select created_at, sent_at from device_commands where device_id = ${deviceId} and auto order by id desc limit 1`;
+  if (last && !last.sent_at) return; // one is already waiting
+  const range = autoCatchUpRange(now, prevSeen, last?.created_at ?? null);
+  if (range) await queueCommands(deviceId, [resendCommands(range.from, range.to)[0]], true);
 }
 
 /** Pending commands for the device, formatted "C:<id>:<command>", and marked as sent. */
@@ -88,11 +121,11 @@ export async function markCommandsDone(deviceId: string, body: string) {
   }
 }
 
-export type CommandRow = { id: number; command: string; created_at: Date; sent_at: Date | null; done_at: Date | null; return_code: string | null };
+export type CommandRow = { id: number; command: string; auto: boolean; created_at: Date; sent_at: Date | null; done_at: Date | null; return_code: string | null };
 export async function recentCommands(deviceId: string, limit = 6): Promise<CommandRow[]> {
   await ensureDeviceCommands();
   return sql<CommandRow[]>`
-    select id, command, created_at, sent_at, done_at, return_code from device_commands
+    select id, command, auto, created_at, sent_at, done_at, return_code from device_commands
     where device_id = ${deviceId} order by id desc limit ${limit}`;
 }
 

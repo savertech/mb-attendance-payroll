@@ -490,3 +490,12 @@ td.punches .punch { white-space: nowrap; }
 .card.store-card { border: 2px solid var(--store-border); background: linear-gradient(180deg, var(--store-tint) 0, var(--surface) 150px); }
 a.card.store-card:hover { border-color: var(--accent); }
 @media print { .card.store-card { background: var(--surface); } }
+
+/* Dashboard store cards: device online light (top left) */
+.store-name { display: inline-flex; align-items: center; gap: 8px; }
+.device-light { width: 11px; height: 11px; border-radius: 50%; flex: none; display: inline-block; }
+.device-light.on { background: #2ea043; box-shadow: 0 0 0 3px rgba(46, 160, 67, 0.22), 0 0 6px rgba(46, 160, 67, 0.7); }
+.device-light.off { background: #e5534b; box-shadow: 0 0 0 3px rgba(229, 83, 75, 0.22), 0 0 6px rgba(229, 83, 75, 0.7); animation: device-blink 1.6s ease-in-out infinite; }
+@keyframes device-blink { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .device-light.off { animation: none; } }
+.device-offline { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: var(--bad); }

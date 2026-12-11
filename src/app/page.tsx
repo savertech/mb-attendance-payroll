@@ -4,6 +4,8 @@ import { Refresher } from "./refresher";
 import { fmtTime } from "./format";
 import { StatTile } from "./stat-tile";
 import type { BoardRow } from "@/lib/board";
+import { sql } from "@/lib/db";
+import { storeDeviceStatus, type StoreDevice } from "@/lib/device-status";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +27,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
     summaries.reduce((a, s) => a + s[k], 0);
   const names = new Map(summaries.map((s) => [s.id, s.name]));
   const listRows = picked ? rows.filter(LISTS[picked].match).sort((a, b) => ((names.get(a.storeId) ?? "") + a.name).localeCompare((names.get(b.storeId) ?? "") + b.name)) : [];
+  // Network (Cloud Server) devices only: the PIN time clock is not a physical device and only "checks in" on a punch.
+  const devices = await sql<StoreDevice[]>`select store_id, serial_no, last_seen_at from devices where vendor = 'zkteco'`;
+  const deviceStatus = storeDeviceStatus(devices, now);
+  const seenLabel = (d: Date | null) =>
+    d ? `last seen ${d.toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "Asia/Manila" })} ${fmtTime(d)}` : "never seen";
   const late = rows.filter((r) => r.status === "late_not_in" || r.status === "absent" || r.lateMinutes > 0);
 
   return (
@@ -75,9 +82,30 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
         {summaries.map((s) => (
           <Link key={s.id} href={`/stores/${s.id}`} className="card store-card">
             <div className="card-head">
-              <b>{s.name}</b>
+              {(() => {
+                const ds = deviceStatus.get(s.id);
+                if (!ds) return <b>{s.name}</b>;
+                const title = ds.online
+                  ? `Device online (${ds.total === 1 ? "1 device" : `${ds.total} devices`})`
+                  : `Device is offline: ${ds.offline.map((o) => `${o.serial}, ${seenLabel(o.lastSeen)}`).join("; ")}`;
+                return (
+                  <b className="store-name">
+                    <span className={`device-light ${ds.online ? "on" : "off"}`} title={title} aria-label={title} role="img" />
+                    {s.name}
+                  </b>
+                );
+              })()}
               <span className="muted">{s.area ?? s.code}</span>
             </div>
+            {(() => {
+              const ds = deviceStatus.get(s.id);
+              return ds && !ds.online && (
+                <p className="device-offline">
+                  Device is offline{ds.total > 1 ? ` (${ds.offline.length} of ${ds.total})` : ""}
+                  <span className="muted"> · {seenLabel(ds.offline[0].lastSeen)}</span>
+                </p>
+              );
+            })()}
             <div className="big">{s.onDuty}<small> / {s.headcount - s.dayOff} on duty</small></div>
             {(() => {
               const on = rows.filter((r) => r.storeId === s.id && r.status === "on_duty").sort((a, b) => (a.shiftLabel + a.name).localeCompare(b.shiftLabel + b.name));

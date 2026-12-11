@@ -155,7 +155,7 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
               const isLocked = !r.recurring && !!r.period_status && r.period_status !== "draft";
               return (
                 <tr key={r.id} className={r.active ? "" : "inactive"}>
-                  <td>{r.employee}<div className="muted">{r.employee_no}</div></td>
+                  <td><span className="emp-name">{r.employee}</span><div className="muted">{r.employee_no}</div></td>
                   <td>{r.store}</td>
                   <td>{r.type}</td>
                   <td className="remarks-cell">

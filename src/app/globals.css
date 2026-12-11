@@ -210,6 +210,7 @@ button.small-btn { padding: 4px 12px; font-size: 13px; }
 table.deductions tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
 table.deductions tr.inactive td { opacity: .6; }
 .remarks-cell { max-width: 320px; white-space: normal; }
+.emp-name { font-weight: 700; }
 .small-note { font-size: 12px; }
 td.actions { text-align: right; white-space: nowrap; }
 details.row-edit summary { cursor: pointer; color: var(--accent); list-style: none; }

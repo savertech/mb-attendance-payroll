@@ -3,12 +3,15 @@ import { ensurePunchStore } from "./punch-store-column";
 import { liveStatus, type BoardEmployee, type BoardRow } from "./board";
 import { autoMatchCandidates } from "./attendance-settings";
 import { manilaDate } from "./attendance";
+import { ensureStoreBoardOrder, compareBoardOrder } from "./store-board-order";
 
 export interface StoreSummary {
   id: string;
   code: string;
   name: string;
   area: string | null;
+  boardRow: number | null;
+  boardPosition: number | null;
   headcount: number;
   onDuty: number;
   clockedOut: number;
@@ -23,10 +26,10 @@ const hhmm = (t: string) => t.slice(0, 5);
 
 /** Load every active employee with their shift and recent punches, and compute live status. */
 export async function loadBoard(now = new Date(), storeId?: string) {
-  await ensurePunchStore();
+  await Promise.all([ensurePunchStore(), ensureStoreBoardOrder()]);
   const today = manilaDate(now);
-  const stores = await sql<{ id: string; code: string; name: string; area: string | null; grace_minutes: number }[]>`
-    select id, code, name, area, grace_minutes from stores where active order by name`;
+  const stores = await sql<{ id: string; code: string; name: string; area: string | null; grace_minutes: number; board_row: number | null; board_position: number | null }[]>`
+    select id, code, name, area, grace_minutes, board_row, board_position from stores where active order by name`;
   const emps = await sql<
     { id: string; name: string; store_id: string; start_time: string | null; end_time: string | null; break_minutes: number | null; rest_days: number[]; shift_name: string | null }[]
   >`
@@ -82,12 +85,13 @@ export async function loadBoard(now = new Date(), storeId?: string) {
       const r = rows.filter((x) => x.storeId === s.id);
       const c = (st: BoardRow["status"]) => r.filter((x) => x.status === st).length;
       return {
-        id: s.id, code: s.code, name: s.name, area: s.area,
+        id: s.id, code: s.code, name: s.name, area: s.area, boardRow: s.board_row, boardPosition: s.board_position,
         headcount: r.length,
         onDuty: c("on_duty"), clockedOut: c("clocked_out"), lateNotIn: c("late_not_in"), absent: c("absent"),
         scheduled: c("scheduled"), dayOff: c("day_off"),
         lateToday: r.filter((x) => x.lateMinutes > 0).length,
       };
-    });
+    })
+    .sort(compareBoardOrder);
   return { rows, summaries };
 }

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { loadBoard } from "@/lib/queries";
 import { sql } from "@/lib/db";
 import { Refresher } from "../../refresher";
-import { fmtNow, fmtTime, STATUS_LABEL } from "../../format";
+import { fmtNow, fmtTime, shift12, STATUS_LABEL } from "../../format";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +42,7 @@ export default async function StorePage({ params }: { params: Promise<{ id: stri
               <tr key={r.id}>
                 <td>{r.name}{r.atStoreId && <span className="chip away">at {storeNames.get(r.atStoreId) ?? "another store"}</span>}</td>
                 <td><span className={`chip s-${r.status}`}>{STATUS_LABEL[r.status]}</span></td>
-                <td>{r.shiftLabel}</td>
+                <td>{shift12(r.shiftLabel)}</td>
                 <td>{fmtTime(r.timeIn)}</td>
                 <td>{fmtTime(r.timeOut)}</td>
                 <td>{r.lateMinutes ? `${r.lateMinutes} min` : "—"}</td>

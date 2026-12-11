@@ -198,7 +198,7 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
                     <td className="check">{allowed && <input type="checkbox" name="sel" value={k} aria-label={`Select ${r.name} ${r.work_date}`} />}</td>
                     <td>{fmtDate(r.work_date)}</td>
                     <td>{r.holiday}<div className="muted">{KIND[r.kind] ?? r.kind}</div></td>
-                    <td>{r.name} <span className="muted">{r.employee_no}</span></td>
+                    <td><span className="emp-name">{r.name}</span> <span className="muted">{r.employee_no}</span></td>
                     <td>{r.store}</td>
                     <td>{r.att === "present" ? `${fmtTime(r.time_in)} – ${fmtTime(r.time_out)}` : <span className="muted">Not worked (holiday pay)</span>}</td>
                     <td>

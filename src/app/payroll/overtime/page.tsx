@@ -148,7 +148,7 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
                     <td className="check">
                       {allowed && <input type="checkbox" name="sel" value={k} aria-label={`Select ${r.name} ${r.work_date}`} />}
                     </td>
-                    <td>{r.work_date}</td><td>{r.name} <span className="muted">{r.employee_no}</span></td><td>{r.store}</td><td>{fmtTime(r.time_out)}</td>
+                    <td>{r.work_date}</td><td><span className="emp-name">{r.name}</span> <span className="muted">{r.employee_no}</span></td><td>{r.store}</td><td>{fmtTime(r.time_out)}</td>
                     <td className="num">{r.claimable} min</td>
                     <td className="num" title={r.ot_unit ? `${r.ot_name}: ${peso(Number(r.ot_amount))} ${OT_UNIT_LABEL[r.ot_unit]}` : "No overtime rate set"}>
                       {(() => {

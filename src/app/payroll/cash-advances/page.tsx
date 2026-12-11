@@ -221,7 +221,7 @@ export default async function CashAdvances({ searchParams }: { searchParams: Pro
             {rows.length === 0 && <tr><td colSpan={8} className="muted">{from || to ? "No cash advances granted in these dates." : "No cash advances."}</td></tr>}
             {rows.map((r) => (
               <tr key={r.id} data-search={`${r.name} ${r.employee_no} ${r.store}`.toLowerCase()}>
-                <td>{r.name} <span className="muted">{r.employee_no}</span>{r.note && <div className="muted">{r.note}</div>}</td><td>{r.store}</td><td>{r.granted_on}</td>
+                <td><span className="emp-name">{r.name}</span> <span className="muted">{r.employee_no}</span>{r.note && <div className="muted">{r.note}</div>}</td><td>{r.store}</td><td>{r.granted_on}</td>
                 <td className="num">{peso(Number(r.amount))}</td><td className="num">
                   {(() => {
                     const once = r.status === "active" ? oneTimeFor(r) : null;

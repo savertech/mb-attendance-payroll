@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { loadBoard } from "@/lib/queries";
 import { Refresher } from "./refresher";
-import { fmtTime } from "./format";
+import { fmtTime, shift12 } from "./format";
 import { StatTile } from "./stat-tile";
 import type { BoardRow } from "@/lib/board";
 import { sql } from "@/lib/db";
@@ -65,7 +65,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
                     <tr key={r.id}>
                       <td>{r.name}</td>
                       <td>{names.get(r.storeId)}{r.atStoreId && <span className="chip away"> at {names.get(r.atStoreId) ?? "another store"}</span>}</td>
-                      <td>{r.shiftName ? `${r.shiftName} ` : ""}{r.shiftLabel}</td>
+                      <td>{r.shiftName ? `${r.shiftName} ` : ""}{shift12(r.shiftLabel)}</td>
                       <td>{r.timeIn ? fmtTime(r.timeIn) : "—"}</td>
                       <td>{r.timeOut ? fmtTime(r.timeOut) : "—"}</td>
                       <td>{r.lateMinutes ? `${r.lateMinutes} min` : "—"}</td>
@@ -114,7 +114,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
                   {on.map((r) => (
                     <li key={r.id}>
                       <span className="who">{r.name}{r.atStoreId && <span className="chip away"> at {names.get(r.atStoreId) ?? "another store"}</span>}</span>
-                      <span className="shift">{r.lateMinutes > 0 && <span className="chip warn">late {r.lateMinutes}m</span>}{r.shiftName ? `${r.shiftName} ` : ""}{r.shiftLabel}</span>
+                      <span className="shift">{r.lateMinutes > 0 && <span className="chip warn">late {r.lateMinutes}m</span>}{r.shiftName ? `${r.shiftName} ` : ""}{shift12(r.shiftLabel)}</span>
                     </li>
                   ))}
                 </ul>
@@ -150,7 +150,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
                   <tr key={r.id}>
                     <td>{r.name}</td>
                     <td>{names.get(r.storeId)}</td>
-                    <td>{r.shiftLabel}</td>
+                    <td>{shift12(r.shiftLabel)}</td>
                     <td>{r.timeIn ? fmtTime(r.timeIn) : <span className="chip bad">{r.status === "absent" ? "Absent" : "Not in"}</span>}</td>
                     <td>{r.lateMinutes ? `${r.lateMinutes} min` : "—"}</td>
                   </tr>

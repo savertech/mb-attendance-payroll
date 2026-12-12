@@ -6,6 +6,7 @@ import { ensureHolidayPayTable } from "@/lib/holiday-pay";
 import { currentAccount, scheduleStores } from "@/lib/accounts";
 import { addDays, isDate, mondayOf, weekDates } from "@/lib/week";
 import { manilaDate } from "@/lib/attendance";
+import { loadShiftStores, shiftAppliesTo } from "@/lib/shift-stores";
 import { PrintButton } from "../payroll/[id]/payslip/[employeeId]/print-button";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +30,8 @@ async function save(fd: FormData) {
   if (!isDate(week)) redirect("/schedule");
   const dates = new Set(weekDates(mondayOf(week)));
   const emps = new Set((await sql<{ id: string }[]>`select id from employees where store_id = ${storeId} and active`).map((e) => e.id));
-  const shifts = new Set((await sql<{ id: string }[]>`select id from shifts`).map((s) => s.id));
+  const limits = await loadShiftStores();
+  const shifts = new Set((await sql<{ id: string }[]>`select id from shifts`).map((s) => s.id).filter((id) => shiftAppliesTo(limits, id, storeId)));
   let changed = 0;
   await sql.begin(async (tx) => {
     for (const [k, raw] of fd.entries()) {
@@ -91,6 +93,9 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
   const shifts = await sql<{ id: string; name: string; start_time: string; end_time: string }[]>`
     select id, name, to_char(start_time, 'HH24:MI') as start_time, to_char(end_time, 'HH24:MI') as end_time
     from shifts where active order by start_time`;
+  const limits = await loadShiftStores();
+  // Shifts offered in this store's drop-downs: only those that apply to the store (Settings → Stores & Shifts).
+  const storeShifts = shifts.filter((s) => shiftAppliesTo(limits, s.id, store.id));
   const emps = await sql<{ id: string; name: string; position: string | null; shift_id: string | null; rest_days: number[] }[]>`
     select id, last_name || ', ' || first_name as name, position, shift_id, rest_days
     from employees where store_id = ${store.id} and active order by last_name, first_name`;
@@ -182,7 +187,10 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
                           <input type="hidden" name={`p_${k}`} value={cur} />
                           <select name={`c_${k}`} defaultValue={cur} aria-label={`${e.name} ${d}`} className="no-print">
                             <option value="">Default ({defaultOff ? "Day off" : shiftLabel(e.shift_id)})</option>
-                            {shifts.map((s) => <option key={s.id} value={s.id}>{s.name} {s.start_time}–{s.end_time}</option>)}
+                            {storeShifts.map((s) => <option key={s.id} value={s.id}>{s.name} {s.start_time}–{s.end_time}</option>)}
+                            {cur && cur !== "off" && !storeShifts.some((s) => s.id === cur) && (
+                              <option value={cur}>{shiftLabel(cur)} (not set for this store)</option>
+                            )}
                             <option value="off">Day off</option>
                           </select>
                           <span className="print-only">{shiftLabel(eff)}</span>

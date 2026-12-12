@@ -32,7 +32,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
     where employee_id = ${employeeId} and work_date between ${i.period_start}::date and ${i.period_end}::date
     order by work_date`;
   const sumDays = (k: "regular_minutes" | "late_minutes" | "undertime_minutes" | "overtime_approved_minutes") => days.reduce((a, d) => a + d[k], 0);
-  const details = i.details as unknown as { otherDeductions?: { label: string; amount: number; remarks?: string }[]; days?: DayPay[] };
+  const details = i.details as unknown as { otherDeductions?: { label: string; amount: number; remarks?: string }[]; days?: DayPay[]; lateRatePerMinute?: number };
   // Per-day gross pay, saved when the payroll was computed. Older payrolls don't have it until recomputed.
   const dayPay = details.days ? new Map(details.days.map((d) => [d.date, d])) : null;
   const payCell = (date: string) => {
@@ -61,9 +61,13 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
   const basicNote = daily && Math.abs(n("days_present") * n("rate") - n("basic_pay")) < 0.01
     ? `${n("days_present")} day${n("days_present") === 1 ? "" : "s"} × ${peso(n("rate"))}` : undefined;
   const lateMin = n("late_minutes") + n("undertime_minutes");
-  const lateNote = lateMin ? (daily
-    ? `${lateMin} min × (daily rate ÷ paid minutes of the shift)`
-    : `${lateMin} min × (hourly rate ÷ 60)`) : undefined;
+  const perMinFormula = daily ? "(daily rate ÷ paid minutes of the shift)" : "(hourly rate ÷ 60)";
+  // With a Late Rate Deduction for the store (Settings → Rates), late is a fixed peso amount per minute; undertime keeps the formula.
+  const lateRate = details.lateRatePerMinute;
+  const lateNote = !lateMin ? undefined : lateRate
+    ? [n("late_minutes") ? `${n("late_minutes")} min late × ${peso(lateRate)}` : "",
+       n("undertime_minutes") ? `${n("undertime_minutes")} min undertime × ${perMinFormula}` : ""].filter(Boolean).join(" + ")
+    : `${lateMin} min × ${perMinFormula}`;
 
   return (
     <>

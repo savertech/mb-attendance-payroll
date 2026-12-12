@@ -6,8 +6,9 @@ import type { OvertimeRateRow, PayRate } from "@/lib/pay-rates";
 import { OT_UNIT_LABEL } from "@/lib/rate-labels";
 
 interface Opt { id: string; name: string }
+interface ShiftOpt extends Opt { stores: string[] }
 
-export function EmployeeForm({ initial, stores, shifts, statuses, rates, otRates, id, allowCustom = true, readOnly = false }: { initial: FormValues; stores: Opt[]; shifts: Opt[]; statuses: string[]; rates: PayRate[]; otRates: OvertimeRateRow[]; id?: string; allowCustom?: boolean; readOnly?: boolean }) {
+export function EmployeeForm({ initial, stores, shifts, statuses, rates, otRates, id, allowCustom = true, readOnly = false }: { initial: FormValues; stores: Opt[]; shifts: ShiftOpt[]; statuses: string[]; rates: PayRate[]; otRates: OvertimeRateRow[]; id?: string; allowCustom?: boolean; readOnly?: boolean }) {
   const [state, action, pending] = useActionState(saveEmployee, null);
   const v = state?.values ?? initial;
   const val = (k: string) => (typeof v[k] === "string" ? (v[k] as string) : "");
@@ -49,18 +50,7 @@ export function EmployeeForm({ initial, stores, shifts, statuses, rates, otRates
               {val("employment_status") && !statuses.includes(val("employment_status")) && <option value={val("employment_status")}>{val("employment_status")}</option>}
             </select>
           </label>
-          <label>Store *
-            <select name="store_id" defaultValue={val("store_id")} required>
-              <option value="">Choose…</option>
-              {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </label>
-          <label>Shift
-            <select name="shift_id" defaultValue={val("shift_id")}>
-              <option value="">No fixed shift</option>
-              {shifts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </label>
+          <StoreShiftFields stores={stores} shifts={shifts} store={val("store_id")} shift={val("shift_id")} saved={typeof initial.shift_id === "string" ? initial.shift_id : ""} />
           {field("hired_on", "Date hired", { type: "date" })}
           {field("device_user_id", "Biometric device ID", { placeholder: "User no. on the ZKTeco device" })}
           <StatusFields active={val("active") || "1"} separatedOn={val("separated_on")} hiredOn={val("hired_on")} />
@@ -196,6 +186,38 @@ function RateFields({ rates, otRates, otChoice, choice: initialChoice, amount: i
           </label>
         );
       })()}
+    </>
+  );
+}
+
+/** Store + usual shift. The shift list follows the chosen store: only shifts set for it (none set = all stores). */
+function StoreShiftFields({ stores, shifts, store, shift, saved }: { stores: Opt[]; shifts: ShiftOpt[]; store: string; shift: string; saved: string }) {
+  const [storeId, setStoreId] = useState(store);
+  const [shiftId, setShiftId] = useState(shift);
+  const fits = (s: ShiftOpt, st: string) => s.stores.length === 0 || !st || s.stores.includes(st);
+  const choices = shifts.filter((s) => fits(s, storeId));
+  // A saved shift that isn't set for the store stays selectable (marked) so opening the profile doesn't change it.
+  const keep = saved && shiftId === saved && !choices.some((s) => s.id === saved) ? shifts.find((s) => s.id === saved) : undefined;
+  return (
+    <>
+      <label>Store *
+        <select name="store_id" value={storeId} required onChange={(ev) => {
+          const next = ev.target.value;
+          setStoreId(next);
+          const cur = shifts.find((s) => s.id === shiftId);
+          if (cur && !fits(cur, next)) setShiftId("");
+        }}>
+          <option value="">Choose…</option>
+          {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+      </label>
+      <label>Shift
+        <select name="shift_id" value={shiftId} onChange={(ev) => setShiftId(ev.target.value)}>
+          <option value="">No fixed shift</option>
+          {choices.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          {keep && <option value={keep.id}>{keep.name} (not set for this store)</option>}
+        </select>
+      </label>
     </>
   );
 }

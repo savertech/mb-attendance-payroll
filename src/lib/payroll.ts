@@ -29,7 +29,7 @@ export interface DayPay {
 export interface EmployeePay {
   rateType: "hourly" | "daily";
   rate: number; // PHP per hour or per day
-  hoursPerDay: number; // usually 8; converts a daily rate to hourly where no shift applies (unworked holiday)
+  hoursPerDay: number; // converts a daily rate to hourly where no shift applies (unworked holiday); 0 = shift length, else 8
   minimumWageEarner: boolean; // exempt from withholding tax
   /** Flat overtime rate from Settings → Rates (linked to the Rate type, or on the profile for a custom amount). None = overtime is not paid. */
   overtimeRate?: OvertimeRate | null;
@@ -102,6 +102,13 @@ export interface PayrollResult {
   days: DayPay[];
 }
 
+/** Hours per day used for pay: the employee's own value, or when it is 0 the paid hours of their shift, or 8 with no shift. */
+export function effectiveHoursPerDay(hoursPerDay: number, shiftPaidMinutes?: number | null): number {
+  if (hoursPerDay > 0) return hoursPerDay;
+  if (shiftPaidMinutes && shiftPaidMinutes > 0) return shiftPaidMinutes / 60;
+  return 8;
+}
+
 export function computePayroll(
   emp: EmployeePay,
   days: PayDay[],
@@ -109,7 +116,8 @@ export function computePayroll(
   cashAdvances: CashAdvance[] = [],
   otherDeductions: OtherDeduction[] = [],
 ): PayrollResult {
-  const hourly = emp.rateType === "daily" ? emp.rate / emp.hoursPerDay : emp.rate;
+  const hoursPerDay = effectiveHoursPerDay(emp.hoursPerDay);
+  const hourly = emp.rateType === "daily" ? emp.rate / hoursPerDay : emp.rate;
   const hourlyPerMin = hourly / 60;
   const warnings: string[] = [];
 
@@ -136,7 +144,7 @@ export function computePayroll(
     if (d.status === "absent") {
       let h = dayHoliday;
       if ((dayType === "regular_holiday" || dayType === "double_holiday") && !restDay) {
-        h += hourly * emp.hoursPerDay * (dayType === "double_holiday" ? 2 : 1);
+        h += hourly * hoursPerDay * (dayType === "double_holiday" ? 2 : 1);
       }
       holiday += h;
       addDay(d.date, { basic: 0, lateUt: 0, premium: 0, holiday: h, overtime: 0, nightDiff: 0 });

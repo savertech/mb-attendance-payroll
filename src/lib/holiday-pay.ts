@@ -40,6 +40,6 @@ export async function loadHolidayDecisions(from: string, to: string): Promise<Ho
 export function suggestedHolidayPay(h: { rate: string | number | null; rate_kind: string }, e: { rate_type: string; rate: string | number; hours_per_day: string | number }) {
   if (h.rate === null || h.rate === "" || !(Number(h.rate) > 0)) return null;
   if (h.rate_kind !== "percent") return Number(h.rate);
-  const daily = e.rate_type === "daily" ? Number(e.rate) : Number(e.rate) * Number(e.hours_per_day || 8);
+  const daily = e.rate_type === "daily" ? Number(e.rate) : Number(e.rate) * (Number(e.hours_per_day) > 0 ? Number(e.hours_per_day) : 8);
   return Math.round(daily * Number(h.rate)) / 100;
 }

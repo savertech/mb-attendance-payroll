@@ -67,7 +67,7 @@ export function EmployeeForm({ initial, stores, shifts, statuses, rates, otRates
         <legend>Pay</legend>
         <div className="grid-form">
           <RateFields allowCustom={allowCustom} savedChoice={initial.pay_rate ? String(initial.pay_rate) : `custom-${String(initial.rate_type || "daily")}`} rates={rates} otRates={otRates} otChoice={val("overtime_rate")} choice={val("pay_rate") || `custom-${val("rate_type") || "daily"}`} amount={val("rate")} />
-          {field("hours_per_day", "Hours per day", { type: "number", min: "1", max: "24", step: "0.5" })}
+          {field("hours_per_day", "Hours per day (0 = use shift length)", { type: "number", min: "0", max: "24", step: "0.5", title: "0 uses the paid hours of the employee's shift (or 8 if they have no shift)" })}
           <label className="check"><input type="checkbox" name="minimum_wage_earner" defaultChecked={val("minimum_wage_earner") === "on" || val("minimum_wage_earner") === "1"} />Minimum wage earner (no withholding tax)</label>
         </div>
       </fieldset>

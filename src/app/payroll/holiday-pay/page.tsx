@@ -106,9 +106,14 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
   const listed = await sql<Row[]>`
     select a.employee_id, a.work_date::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store,
            h.name as holiday, h.kind, a.status as att, a.time_in, a.time_out, d.status, d.amount::text,
-           e.rate_type, e.rate::text as emp_rate, e.hours_per_day::text, h.rate::text as hol_rate, h.rate_kind
+           e.rate_type, e.rate::text as emp_rate,
+           -- 0 hours per day = use the paid hours of their shift (8 with no shift), as payroll does.
+           (case when e.hours_per_day > 0 then e.hours_per_day
+                 else coalesce((extract(epoch from (sh.end_time - sh.start_time)) / 60
+                                + case when sh.end_time <= sh.start_time then 1440 else 0 end - sh.break_minutes) / 60, 8) end)::text as hours_per_day,
+           h.rate::text as hol_rate, h.rate_kind
     from attendance_days a
-    join employees e on e.id = a.employee_id join stores s on s.id = a.store_id
+    join employees e on e.id = a.employee_id left join shifts sh on sh.id = e.shift_id join stores s on s.id = a.store_id
     join lateral (select name, kind, rate, rate_kind from holidays h where h.holiday_date = a.work_date and (h.store_id is null or h.store_id = a.store_id)
                   order by case kind when 'double_holiday' then 0 when 'regular_holiday' then 1 else 2 end limit 1) h on true
     left join holiday_pay_approvals d on d.employee_id = a.employee_id and d.work_date = a.work_date

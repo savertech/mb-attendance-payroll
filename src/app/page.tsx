@@ -59,7 +59,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
           </div>
           {listRows.length === 0 ? <p className="muted">No one right now.</p> : (
             <div className="table-wrap">
-              <table>
+              <table className="freeze-first">
                 <thead><tr><th>Employee</th><th>Store</th><th>Shift</th><th>Time in</th><th>Time out</th><th>Late</th></tr></thead>
                 <tbody>
                   {listRows.map((r) => (
@@ -146,7 +146,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
         <section>
           <h2>Late or absent today</h2>
           <div className="table-wrap">
-            <table>
+            <table className="freeze-first">
               <thead><tr><th>Employee</th><th>Store</th><th>Shift</th><th>Time in</th><th>Late</th></tr></thead>
               <tbody>
                 {late.map((r) => (

@@ -77,7 +77,7 @@ export default async function CashBond({ searchParams }: { searchParams: Promise
       </section>
       {emps.length > 0 && <TableSearch tableId="cashbond" placeholder="Search employee name or ID" />}
       <div className="table-wrap">
-        <table id="cashbond">
+        <table id="cashbond" className="freeze-first">
           <thead><tr><th>Employee</th><th>Store</th><th className="num">Cut-offs</th><th className="num">Pending</th><th className="num">Deducted</th><th className="num">Returned</th><th className="num">Balance</th></tr></thead>
           <tbody>
             {emps.length === 0 && <tr><td colSpan={7} className="muted">No CashBond deductions yet. Add them on Payroll → Deductions with the type CashBond.</td></tr>}

@@ -65,7 +65,7 @@ export default async function UtOtReport({ searchParams }: { searchParams: Promi
             <div className="kpi bad"><span>OT pending</span><b>{hm(sum("otPendingMinutes"))}</b></div>
           </section>
           <div className="table-wrap">
-            <table className="report">
+            <table className="report freeze-first">
               <thead>
                 <tr>
                   <th>Employee</th><th>Store</th><th className="num">Days worked</th><th className="num">Late</th><th className="num">Undertime</th>

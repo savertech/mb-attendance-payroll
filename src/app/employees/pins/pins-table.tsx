@@ -57,7 +57,7 @@ export function PinsTable({ rows, stores, statuses, initial, setDeviceId, setPin
         <span className="muted">{shown.length} of {rows.length} shown</span>
       </div>
       <div className="table-wrap">
-        <table>
+        <table className="freeze-first">
           <thead><tr><th>Employee</th><th>ID</th><th>Store</th><th>Employment</th><th>Device ID</th><th>PIN</th><th>Set new PIN</th></tr></thead>
           <tbody>
             {shown.length === 0 && <tr><td colSpan={7} className="muted">No employees match.</td></tr>}

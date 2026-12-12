@@ -177,7 +177,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
           <style>{colorCss}</style>
           <input type="hidden" name="store_id" value={store.id} /><input type="hidden" name="week" value={monday} />
           <div className="table-wrap">
-            <table className="roster">
+            <table className="roster freeze-first">
               <thead>
                 <tr>
                   <th>Employee</th>

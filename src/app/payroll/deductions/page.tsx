@@ -142,7 +142,7 @@ export default async function Deductions({ searchParams }: { searchParams: Promi
       </FilterForm>
 
       <div className="table-wrap">
-        <table className="deductions">
+        <table className="deductions freeze-first">
           <thead>
             <tr><th>Employee</th><th>Store</th><th>Deduction type</th><th>Remarks</th><th>Cutoff</th><th className="num">Amount</th><th></th></tr>
           </thead>

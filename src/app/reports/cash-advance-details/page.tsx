@@ -66,7 +66,7 @@ export default async function CashAdvanceDetails({ searchParams }: { searchParam
       </section>
       {rows.length > 0 && <TableSearch tableId="ca-details" placeholder="Search employee name, ID or store" />}
       <div className="table-wrap">
-        <table id="ca-details" className="report">
+        <table id="ca-details" className="report freeze-first">
           <thead><tr>
             <th>Employee</th><th>Store</th><th className="num">Advances</th><th>Last advance</th>
             <th className="num">Granted</th><th className="num">Paid</th><th className="num">Balance</th>

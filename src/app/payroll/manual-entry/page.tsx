@@ -100,7 +100,7 @@ export default async function ManualTimeEntry({ searchParams }: { searchParams: 
 
       <h2>Recent kiosk and manual entries</h2>
       <div className="table-wrap">
-        <table>
+        <table className="freeze-first">
           <thead><tr><th>Employee</th><th>Store</th><th>Time</th><th>Source</th><th>Note</th></tr></thead>
           <tbody>
             {recent.length === 0 && <tr><td colSpan={5} className="muted">None in the last 3 days.</td></tr>}

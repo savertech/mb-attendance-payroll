@@ -215,7 +215,7 @@ export default async function CashAdvances({ searchParams }: { searchParams: Pro
       </FilterForm>
       {rows.length > 0 && <TableSearch tableId="cash-advances" placeholder="Search employee name, ID or store" />}
       <div className="table-wrap">
-        <table id="cash-advances">
+        <table id="cash-advances" className="freeze-first">
           <thead><tr><th>Employee</th><th>Store</th><th>Granted</th><th className="num">Amount</th><th className="num">Per cutoff</th><th className="num">Balance</th><th>Status</th><th></th></tr></thead>
           <tbody>
             {rows.length === 0 && <tr><td colSpan={8} className="muted">{from || to ? "No cash advances granted in these dates." : "No cash advances."}</td></tr>}

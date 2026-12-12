@@ -143,7 +143,9 @@ h3 { font-size: 14px; margin: 8px 0 0; }
 .multi { min-width: 180px; }
 .button-secondary { display: inline-block; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); }
 .roster th, .roster td { vertical-align: top; }
-.roster select { font-size: 12px; padding: 3px; max-width: 128px; }
+.roster select { font-size: 12px; padding: 3px; max-width: 128px; color: #1f2937; }
+.roster select option { color: #1f2937; }
+.roster .shift-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; border: 1px solid rgba(0,0,0,.15); vertical-align: middle; }
 .roster th, .roster td { padding: 8px 6px; }
 .roster td.cell.off { background: var(--chip); }
 .roster td.cell.changed { box-shadow: inset 3px 0 0 var(--accent); }

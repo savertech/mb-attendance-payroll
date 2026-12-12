@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { CSSProperties } from "react";
 import { FilterForm } from "../filter-form";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
@@ -12,6 +13,9 @@ import { PrintButton } from "../payroll/[id]/payslip/[employeeId]/print-button";
 export const dynamic = "force-dynamic";
 
 const uuid = /^[0-9a-f-]{36}$/i;
+// Light pastel backgrounds, one per shift; dark text stays easy to read on all of them.
+const SHIFT_COLORS = ["#dbeafe", "#fde2c4", "#e9d5ff", "#d1fae5", "#fce7f3", "#fef9c3", "#cffafe", "#e0e7ff", "#ffe4e6", "#ecfccb"];
+const DAY_OFF_COLOR = "#eceff3";
 const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 async function allowedStore(storeId: string) {
@@ -112,6 +116,15 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
   const shiftName = new Map(shifts.map((s) => [s.id, s.name]));
   const shiftLabel = (id: string | null) => (id ? `${shiftName.get(id) ?? "Shift"}` : "Day off");
   const ov = new Map(overrides.map((o) => [`${o.employee_id}_${o.work_date}`, o.shift_id]));
+  // Each shift gets its own light colour (by its place in the full shift list, so it is the same in every store).
+  const shiftColor = new Map(shifts.map((s, i) => [s.id, SHIFT_COLORS[i % SHIFT_COLORS.length]]));
+  const colorOf = (id: string | null) => (id ? shiftColor.get(id) ?? DAY_OFF_COLOR : DAY_OFF_COLOR);
+  // The drop-down takes the colour of the option picked; this also updates live when the choice changes.
+  const colorCss = [
+    ...shifts.map((s) => `.roster select:has(option[value="${s.id}"]:checked){background-color:${colorOf(s.id)}}`),
+    `.roster select:has(option[value="off"]:checked){background-color:${DAY_OFF_COLOR}}`,
+    `.roster select:has(option[value=""]:checked){background-color:var(--default-bg)}`,
+  ].join("\n");
 
   // Effective schedule for counts and colouring.
   const effective = (e: (typeof emps)[number], d: string): string | null => {
@@ -161,6 +174,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
 
       {emps.length === 0 ? <p className="notice">No active employees in this store.</p> : (
         <form action={save}>
+          <style>{colorCss}</style>
           <input type="hidden" name="store_id" value={store.id} /><input type="hidden" name="week" value={monday} />
           <div className="table-wrap">
             <table className="roster">
@@ -185,13 +199,14 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
                       return (
                         <td key={d} className={`cell ${eff ? "work" : "off"} ${cur ? "changed" : ""}`}>
                           <input type="hidden" name={`p_${k}`} value={cur} />
-                          <select name={`c_${k}`} defaultValue={cur} aria-label={`${e.name} ${d}`} className="no-print">
-                            <option value="">Default ({defaultOff ? "Day off" : shiftLabel(e.shift_id)})</option>
-                            {storeShifts.map((s) => <option key={s.id} value={s.id}>{s.name} {s.start_time}–{s.end_time}</option>)}
+                          <select name={`c_${k}`} defaultValue={cur} aria-label={`${e.name} ${d}`} className="no-print"
+                            style={{ "--default-bg": colorOf(defaultOff ? null : e.shift_id) } as CSSProperties}>
+                            <option value="" style={{ backgroundColor: colorOf(defaultOff ? null : e.shift_id) }}>Default ({defaultOff ? "Day off" : shiftLabel(e.shift_id)})</option>
+                            {storeShifts.map((s) => <option key={s.id} value={s.id} style={{ backgroundColor: colorOf(s.id) }}>{s.name} {s.start_time}–{s.end_time}</option>)}
                             {cur && cur !== "off" && !storeShifts.some((s) => s.id === cur) && (
-                              <option value={cur}>{shiftLabel(cur)} (not set for this store)</option>
+                              <option value={cur} style={{ backgroundColor: colorOf(cur) }}>{shiftLabel(cur)} (not set for this store)</option>
                             )}
-                            <option value="off">Day off</option>
+                            <option value="off" style={{ backgroundColor: DAY_OFF_COLOR }}>Day off</option>
                           </select>
                           <span className="print-only">{shiftLabel(eff)}</span>
                         </td>
@@ -204,7 +219,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
                 <tr>
                   <td>On duty</td>
                   {counts.map((c, i) => (
-                    <td key={i}>{shifts.filter((s) => c.get(s.id)).map((s) => <div key={s.id}>{s.name}: {c.get(s.id)}</div>)}{c.size === 0 && "—"}</td>
+                    <td key={i}>{shifts.filter((s) => c.get(s.id)).map((s) => <div key={s.id}><span className="shift-dot" style={{ backgroundColor: colorOf(s.id) }} />{s.name}: {c.get(s.id)}</div>)}{c.size === 0 && "—"}</td>
                   ))}
                 </tr>
               </tfoot>

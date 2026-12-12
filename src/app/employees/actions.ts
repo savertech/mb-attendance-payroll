@@ -7,6 +7,7 @@ import { formValues, parseEmployee, type FormValues } from "@/lib/employee-form"
 import { ensureEmploymentStatusColumn, loadEmploymentStatuses } from "@/lib/employment-status";
 import { CUSTOM_CHOICES, ensureOvertimeRates, ensurePayRates } from "@/lib/pay-rates";
 import { can } from "@/lib/permissions";
+import { loadShiftStores, shiftAppliesTo } from "@/lib/shift-stores";
 
 export interface SaveState {
   error: string;
@@ -59,9 +60,14 @@ export async function saveEmployee(prev: SaveState | null, fd: FormData): Promis
   const parsed = parseEmployee(values);
   if ("error" in parsed) return fail(parsed.error);
   const e = { ...parsed.data, pay_rate_id, overtime_rate_id };
+  const id = typeof values.id === "string" && /^[0-9a-f-]{36}$/i.test(values.id) ? values.id : null;
+  // Usual shift must be one set for the store (Settings → Stores & Shifts). An unchanged store + shift is kept as it was.
+  if (e.shift_id && !shiftAppliesTo(await loadShiftStores(), e.shift_id, e.store_id)) {
+    const [cur] = id ? await sql<{ store_id: string; shift_id: string | null }[]>`select store_id, shift_id from employees where id = ${id}` : [];
+    if (!cur || cur.store_id !== e.store_id || cur.shift_id !== e.shift_id) return fail("That shift isn't set for this store. Choose another shift, or tick the store for it in Settings → Stores & shifts.");
+  }
   await ensureEmploymentStatusColumn();
   if (e.employment_status && !(await loadEmploymentStatuses()).includes(e.employment_status)) return fail("Choose an employment status from the list.");
-  const id = typeof values.id === "string" && /^[0-9a-f-]{36}$/i.test(values.id) ? values.id : null;
 
   let savedId: string;
   try {

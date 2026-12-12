@@ -1,6 +1,7 @@
 // Dashboard user accounts: sign-in, password changes and account management.
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { sql } from "./db";
+import { ensureSupervisorAllStores } from "./supervisor-stores";
 import { safeEqual, SESSION_COOKIE, verifySession } from "./session";
 
 export type Role = "admin" | "user" | "supervisor";
@@ -116,19 +117,21 @@ export async function changePassword(accountId: string, current: string, next: s
   return { ok: true, version: u.session_version };
 }
 
-export async function createAccount(input: { username: string; displayName: string; role: Role; password: string; storeIds?: string[] }) {
+export async function createAccount(input: { username: string; displayName: string; role: Role; password: string; storeIds?: string[]; allStores?: boolean }) {
   const username = input.username.trim();
   if (!validUsername(username)) throw new Error("Username: 3-32 letters, numbers, dots, dashes or underscores.");
   if (!input.displayName.trim()) throw new Error("Enter the person's name.");
   const problem = passwordProblem(input.password, username);
   if (problem) throw new Error(problem);
-  if (input.role === "supervisor" && !input.storeIds?.length) throw new Error("Pick at least one store for a supervisor.");
+  const allStores = input.role === "supervisor" && !!input.allStores;
+  if (input.role === "supervisor" && !allStores && !input.storeIds?.length) throw new Error("Pick at least one store, or All stores, for a supervisor.");
+  await ensureSupervisorAllStores();
   const res = await sql`
-    insert into accounts (username, display_name, password_hash, role, must_change_password)
-    values (${username}, ${input.displayName.trim()}, ${hashPassword(input.password)}, ${input.role}, true)
+    insert into accounts (username, display_name, password_hash, role, must_change_password, all_stores)
+    values (${username}, ${input.displayName.trim()}, ${hashPassword(input.password)}, ${input.role}, true, ${allStores})
     on conflict do nothing returning id`;
   if (res.length === 0) throw new Error(`Username "${username}" is already taken.`);
-  if (input.role === "supervisor" && input.storeIds?.length) {
+  if (input.role === "supervisor" && !allStores && input.storeIds?.length) {
     const id = (res[0] as unknown as { id: string }).id;
     await sql`insert into account_stores ${sql(input.storeIds.map((store_id) => ({ account_id: id, store_id })))}`;
   }
@@ -155,12 +158,18 @@ export async function setActive(actor: Account, accountId: string, active: boole
   await sql`update accounts set active = ${active}, session_version = session_version + ${active ? 0 : 1} where id = ${accountId}`;
 }
 
-export async function setRole(actor: Account, accountId: string, role: Role, storeIds: string[] = []) {
+export async function setRole(actor: Account, accountId: string, role: Role, storeIds: string[] = [], allStoresPicked = false) {
   if (actor.id === accountId && role !== "admin") throw new Error("You can't remove your own admin role.");
+  const allStores = role === "supervisor" && allStoresPicked;
+  if (role === "supervisor" && !allStores && storeIds.length === 0) throw new Error("Pick at least one store, or All stores, for a supervisor.");
+  await ensureSupervisorAllStores();
   await sql.begin(async (tx) => {
-    await tx`update accounts set role = ${role}, session_version = session_version + ${role === "admin" ? 0 : 1} where id = ${accountId}`;
+    const [prev] = await tx<{ role: string }[]>`select role from accounts where id = ${accountId}`;
+    // Only a role change signs the person out; changing a supervisor's stores applies on their next page load.
+    const bump = prev && prev.role !== role && role !== "admin" ? 1 : 0;
+    await tx`update accounts set role = ${role}, all_stores = ${allStores}, session_version = session_version + ${bump} where id = ${accountId}`;
     await tx`delete from account_stores where account_id = ${accountId}`;
-    if (role === "supervisor" && storeIds.length) {
+    if (role === "supervisor" && !allStores && storeIds.length) {
       await tx`insert into account_stores ${tx(storeIds.map((store_id) => ({ account_id: accountId, store_id })))}`;
     }
   });
@@ -169,6 +178,9 @@ export async function setRole(actor: Account, accountId: string, role: Role, sto
 /** Stores this account may schedule: null means all stores. */
 export async function scheduleStores(a: Account): Promise<string[] | null> {
   if (a.role !== "supervisor") return null;
+  await ensureSupervisorAllStores();
+  const [acc] = await sql<{ all_stores: boolean }[]>`select all_stores from accounts where id = ${a.id}`;
+  if (acc?.all_stores) return null;
   const rows = await sql<{ store_id: string }[]>`select store_id from account_stores where account_id = ${a.id}`;
   return rows.map((r) => r.store_id);
 }

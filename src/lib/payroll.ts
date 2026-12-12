@@ -144,7 +144,8 @@ export function computePayroll(
     if (d.status === "absent") {
       let h = dayHoliday;
       if ((dayType === "regular_holiday" || dayType === "double_holiday") && !restDay) {
-        h += hourly * hoursPerDay * (dayType === "double_holiday" ? 2 : 1);
+        const dayRate = emp.rateType === "daily" ? emp.rate : hourly * hoursPerDay; // a daily rate is paid per day
+        h += dayRate * (dayType === "double_holiday" ? 2 : 1);
       }
       holiday += h;
       addDay(d.date, { basic: 0, lateUt: 0, premium: 0, holiday: h, overtime: 0, nightDiff: 0 });
@@ -160,7 +161,7 @@ export function computePayroll(
     ut += d.undertimeMinutes;
     otMin += d.overtimeApprovedMinutes;
     const x = {
-      basic: d.scheduledMinutes * perMin,
+      basic: emp.rateType === "daily" ? emp.rate : d.scheduledMinutes * perMin, // a daily rate is paid per day, never per hour
       lateUt: Math.min(d.scheduledMinutes, d.lateMinutes + d.undertimeMinutes) * perMin,
       premium: d.regularMinutes * perMin * (m - 1),
       holiday: dayHoliday,

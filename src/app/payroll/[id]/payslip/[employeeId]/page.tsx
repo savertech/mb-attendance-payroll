@@ -54,8 +54,16 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
     );
   };
   const n = (k: string) => Number(i[k]);
-  const line = (label: string, v: number, neg = false) =>
-    v ? <tr key={label}><td>{label}</td><td className="num">{neg ? `(${peso(v)})` : peso(v)}</td></tr> : null;
+  const line = (label: string, v: number, neg = false, note?: string) =>
+    v ? <tr key={label}><td>{label}{note && <div className="remarks">{note}</div>}</td><td className="num">{neg ? `(${peso(v)})` : peso(v)}</td></tr> : null;
+  const daily = i.rate_type === "daily";
+  // Daily-rate employees are paid per day: show basic pay as days x daily rate (when it still matches the saved amount).
+  const basicNote = daily && Math.abs(n("days_present") * n("rate") - n("basic_pay")) < 0.01
+    ? `${n("days_present")} day${n("days_present") === 1 ? "" : "s"} × ${peso(n("rate"))}` : undefined;
+  const lateMin = n("late_minutes") + n("undertime_minutes");
+  const lateNote = lateMin ? (daily
+    ? `${lateMin} min × (daily rate ÷ paid minutes of the shift)`
+    : `${lateMin} min × (hourly rate ÷ 60)`) : undefined;
 
   return (
     <>
@@ -83,8 +91,8 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
           <table>
             <thead><tr><th>Earnings</th><th className="num">Amount</th></tr></thead>
             <tbody>
-              {line("Basic pay", n("basic_pay"))}
-              {line("Late / undertime", n("late_undertime_deduction"), true)}
+              {line("Basic pay", n("basic_pay"), false, basicNote)}
+              {line("Late / undertime", n("late_undertime_deduction"), true, lateNote)}
               {line("Rest day / holiday premium", n("premium_pay"))}
               {line("Holiday pay", n("holiday_pay"))}
               {line("Overtime pay", n("overtime_pay"))}

@@ -5,7 +5,7 @@ import { sql } from "./db";
 import { computeDay, manilaDate, matchShift, type Shift } from "./attendance";
 import { loadActiveShifts, loadAutoMatchShift } from "./attendance-settings";
 import { loadHolidayDecisions } from "./holiday-pay";
-import { computePayroll, type DayType, type PayDay } from "./payroll";
+import { computePayroll, effectiveHoursPerDay, type DayType, type PayDay } from "./payroll";
 import { datesBetween, dayOfWeek } from "./periods";
 import { EMPLOYEE_OT_JOIN, ensureOvertimeRates } from "./pay-rates";
 import { ensureSeparationDates } from "./separation";
@@ -244,7 +244,7 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
     if (e.separated_on && !days.some((d) => d.result.status === "present" || d.result.status === "incomplete")) continue;
     if (e.separated_on) scheduleNotes.push(`Separated on ${fmtDay(e.separated_on)}: paid for days up to that date only. Not included in later cutoffs.`);
     const pay = computePayroll(
-      { rateType: e.rate_type, rate: Number(e.rate), hoursPerDay: Number(e.hours_per_day), minimumWageEarner: e.minimum_wage_earner,
+      { rateType: e.rate_type, rate: Number(e.rate), hoursPerDay: effectiveHoursPerDay(Number(e.hours_per_day), shiftPaidMinutes(e.start_time, e.end_time, e.break_minutes)), minimumWageEarner: e.minimum_wage_earner,
         overtimeRate: e.ot_unit && e.ot_amount ? { unit: e.ot_unit, amount: Number(e.ot_amount) } : null },
       days,
       { contributionSchedule: "split", cutoff: period.cutoff },
@@ -361,4 +361,13 @@ export async function payrollChanges(periodId: string): Promise<PayrollChanges |
     { items: fresh.itemRows as unknown as ItemSnapshot[], days: fresh.dayRows as unknown as DaySnapshot[] },
     names,
   );
+}
+
+/** Paid minutes of a shift (length minus break; overnight shifts wrap past midnight). Null when there is no shift. */
+function shiftPaidMinutes(start: string | null, end: string | null, breakMinutes: number | null): number | null {
+  if (!start || !end) return null;
+  const toMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+  let len = toMin(end) - toMin(start);
+  if (len <= 0) len += 24 * 60;
+  return len - (breakMinutes ?? 0);
 }

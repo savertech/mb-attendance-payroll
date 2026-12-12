@@ -36,3 +36,12 @@ describe("parseEmployee", () => {
     expect(formValues(fd)).toEqual({ rest_days: ["0", "6"], first_name: "A" });
   });
 });
+
+describe("hours per day", () => {
+  it("accepts 0 (use shift length) and rejects out of range", () => {
+    const r = parseEmployee({ ...base, hours_per_day: "0" });
+    expect("data" in r && r.data.hours_per_day).toBe(0);
+    expect(parseEmployee({ ...base, hours_per_day: "-1" })).toMatchObject({ error: expect.stringContaining("Hours per day") });
+    expect(parseEmployee({ ...base, hours_per_day: "25" })).toMatchObject({ error: expect.stringContaining("Hours per day") });
+  });
+});

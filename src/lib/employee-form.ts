@@ -72,8 +72,9 @@ export function parseEmployee(v: FormValues): { data: EmployeeInput } | { error:
   if (rate_type !== "hourly" && rate_type !== "daily") return { error: "Choose hourly or daily rate." };
   const rate = Number(s("rate"));
   if (!(rate > 0) || rate > 100000) return { error: "Enter a rate greater than 0." };
-  const hours_per_day = Number(s("hours_per_day") || 8);
-  if (!(hours_per_day > 0 && hours_per_day <= 24)) return { error: "Hours per day must be between 1 and 24." };
+  // 0 means "use the shift length" (see effectiveHoursPerDay in payroll.ts).
+  const hours_per_day = Number(s("hours_per_day") || 0);
+  if (!(hours_per_day >= 0 && hours_per_day <= 24)) return { error: "Hours per day must be between 0 and 24 (0 = use the shift length)." };
   const device_user_id = opt("device_user_id", 24);
   if (device_user_id && !/^[A-Za-z0-9_-]{1,24}$/.test(device_user_id)) return { error: "Device ID can only have letters and numbers." };
   const employment_status = opt("employment_status", 60); // checked against Settings → Employment Status when saving

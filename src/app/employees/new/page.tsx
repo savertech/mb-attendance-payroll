@@ -30,7 +30,7 @@ export default async function NewEmployee({ searchParams }: { searchParams: Prom
           statuses={statuses}
           rates={rates}
           otRates={otRates}
-          initial={{ employee_no: `E${String(next).padStart(4, "0")}`, store_id: store, rate_type: "daily", pay_rate: rates[0]?.id ?? "custom-daily", rate: rates[0]?.amount ?? "", hours_per_day: "8", active: "1", rest_days: ["0"] }}
+          initial={{ employee_no: `E${String(next).padStart(4, "0")}`, store_id: store, rate_type: "daily", pay_rate: rates[0]?.id ?? "custom-daily", rate: rates[0]?.amount ?? "", hours_per_day: "0", active: "1", rest_days: ["0"] }}
         />
       )}
     </>

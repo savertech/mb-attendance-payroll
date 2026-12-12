@@ -1,0 +1,61 @@
+// Payroll → Time Record: punches per employee per Manila day, middle punches included, repeat taps left out.
+import { sql } from "./db";
+import { ensurePunchStore } from "./punch-store-column";
+import { dropRepeatPunches, manilaDate, manilaTime } from "./attendance";
+
+export const TIME_RECORD_MAX_DAYS = 62;
+const PUNCH_SOURCE: Record<string, string> = { kiosk: "kiosk", manual: "added by staff" };
+
+/** Label for a punch that did not come straight from a device: kiosk, staff entry or a file import. LAN pulls are device punches. */
+export function punchSourceLabel(source: string, method: string | null): string | null {
+  if (source === "import") return method === "lan" ? null : method === "usb" ? "USB import" : "file import";
+  return PUNCH_SOURCE[source] ?? null;
+}
+
+export type TimeRecordPunch = { at: Date; source: string; method: string | null; place: string | null };
+export type TimeRecordDay = { date: string; punches: TimeRecordPunch[]; repeats: number };
+export type TimeRecordEmployee = {
+  id: string; name: string; employeeNo: string; store: string; active: boolean; hiredOn: string | null; days: TimeRecordDay[];
+};
+
+type PunchRow = {
+  employee_id: string; name: string; employee_no: string; store: string; active: boolean; hired_on: string | null;
+  punched_at: Date; source: string; method: string | null; device_store: string | null;
+};
+
+/** Employees with punches between from and to (Manila dates, inclusive), sorted by store then name; days oldest first. */
+export async function loadTimeRecord(opts: { from: string; to: string; storeId?: string; employeeId?: string }): Promise<TimeRecordEmployee[]> {
+  await ensurePunchStore();
+  const rows = await sql<PunchRow[]>`
+    select p.employee_id::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, e.active, e.hired_on::text,
+           p.punched_at, p.source, p.method, ds.name as device_store
+    from punches p
+    join employees e on e.id = p.employee_id join stores s on s.id = e.store_id
+    left join devices d on d.id = p.device_id left join stores ds on ds.id = coalesce(p.store_id, d.store_id)
+    where p.punched_at >= ${manilaTime(opts.from, "00:00")} and p.punched_at < ${manilaTime(opts.to, "00:00", 1)}
+      ${opts.storeId ? sql`and e.store_id = ${opts.storeId}::uuid` : sql``}
+      ${opts.employeeId ? sql`and p.employee_id = ${opts.employeeId}::uuid` : sql``}
+    order by p.punched_at`;
+
+  const emps = new Map<string, TimeRecordEmployee & { byDay: Map<string, PunchRow[]> }>();
+  for (const r of rows) {
+    const e = emps.get(r.employee_id) ?? emps.set(r.employee_id, {
+      id: r.employee_id, name: r.name, employeeNo: r.employee_no, store: r.store, active: r.active, hiredOn: r.hired_on, days: [], byDay: new Map(),
+    }).get(r.employee_id)!;
+    const d = manilaDate(new Date(r.punched_at));
+    (e.byDay.get(d) ?? e.byDay.set(d, []).get(d)!).push(r);
+  }
+  return [...emps.values()].map(({ byDay, ...e }) => ({
+    ...e,
+    days: [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, ps]) => {
+      // Leave out repeats the same way payroll does.
+      const kept = new Set(dropRepeatPunches(ps.map((x) => new Date(x.punched_at))).map((x) => x.getTime()));
+      const shown = ps.filter((x) => kept.delete(new Date(x.punched_at).getTime()));
+      return {
+        date,
+        punches: shown.map((x) => ({ at: new Date(x.punched_at), source: x.source, method: x.method, place: x.device_store && x.device_store !== x.store ? x.device_store : null })),
+        repeats: ps.length - shown.length,
+      };
+    }),
+  })).sort((a, b) => a.store.localeCompare(b.store) || a.name.localeCompare(b.name));
+}

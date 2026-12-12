@@ -1,0 +1,72 @@
+import Link from "next/link";
+import { sql } from "@/lib/db";
+import { REPEAT_PUNCH_MINUTES } from "@/lib/attendance";
+import { loadCutoffRules } from "@/lib/cutoff-settings";
+import { loadTimeRecord, TIME_RECORD_MAX_DAYS } from "@/lib/time-record";
+import { TableSearch } from "../../table-search";
+import { cutoffs, readParams } from "../../reports/undertime-overtime/params";
+import { TimeRecordTable } from "./day-rows";
+
+export const dynamic = "force-dynamic";
+
+/** Payroll → Time Record: employees with punches in the chosen dates; expand one for their days, or View / Print. */
+export default async function TimeRecord({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const rules = await loadCutoffRules();
+  const p = readParams(await searchParams, rules);
+  const tooLong = Math.round((Date.parse(p.to) - Date.parse(p.from)) / 86_400_000) + 1 > TIME_RECORD_MAX_DAYS;
+  const stores = await sql<{ id: string; name: string }[]>`select id::text, name from stores where active order by name`;
+  const emps = tooLong ? [] : await loadTimeRecord({ from: p.from, to: p.to, storeId: p.store || undefined });
+
+  const { cur, prev } = cutoffs(rules);
+  const qs = (o: Partial<Record<string, string>> = {}) => new URLSearchParams({ from: p.from, to: p.to, ...(p.store ? { store: p.store } : {}), ...o }).toString();
+
+  return (
+    <>
+      <p className="muted">
+        Every punch from the biometric devices (and the kiosk or staff entries), including the punches in the middle of a shift.
+        Punches {REPEAT_PUNCH_MINUTES} minutes or less after the one before are treated as repeat taps and not shown.
+        Payroll uses only the first punch as time in and the last punch as time out.
+      </p>
+      <form className="toolbar no-print" key={qs()}>
+        <label>From<input type="date" name="from" defaultValue={p.from} required /></label>
+        <label>To<input type="date" name="to" defaultValue={p.to} required /></label>
+        <label>Store
+          <select name="store" defaultValue={p.store}>
+            <option value="">All stores</option>
+            {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </label>
+        <button type="submit">Show</button>
+        <Link className="button-secondary" href={`?${qs({ from: cur.start, to: cur.end })}`}>This cutoff</Link>
+        <Link className="button-secondary" href={`?${qs({ from: prev.start, to: prev.end })}`}>Previous cutoff</Link>
+      </form>
+      {tooLong ? <p className="notice error">Choose a range of {TIME_RECORD_MAX_DAYS} days or less.</p> : (
+        <>
+          {emps.length > 0 && <TableSearch key={qs()} tableId="time-record" placeholder="Search employee name or ID" />}
+          <div className="table-wrap">
+            <table id="time-record">
+              <thead><tr><th>Employee</th><th>Store</th><th className="num">Days with punches</th></tr></thead>
+              <tbody>
+                {emps.length === 0 && <tr><td colSpan={3} className="muted">No punches in this range.</td></tr>}
+                {emps.map((e) => (
+                  <tr key={e.id} data-search={`${e.name} ${e.employeeNo} ${e.store}`.toLowerCase()}>
+                    <td>
+                      <details>
+                        <summary><b>{e.name}</b> <span className="muted">{e.employeeNo}</span>{!e.active && <span className="chip">Resigned</span>}
+                          <div className="no-print view-link"><Link className="link small-note" href={`/payroll/time-record/${e.id}?${qs()}`}>View / Print</Link></div>
+                        </summary>
+                        <TimeRecordTable days={e.days} className="days-detail" />
+                      </details>
+                    </td>
+                    <td>{e.store}</td>
+                    <td className="num">{e.days.length}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </>
+  );
+}

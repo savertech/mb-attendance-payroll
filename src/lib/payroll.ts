@@ -10,13 +10,45 @@ export interface PayDay {
   result: DayResult;
   dayType: DayType;
   restDay: boolean;
+  /** Holiday pay entered and approved for this day (Payroll → Holiday pay). */
+  holidayPay?: number;
+}
+
+/** One day's share of gross pay, shown on the payslip's time record. Rounded to centavos for display. */
+export interface DayPay {
+  date: string;
+  basic: number;
+  lateUt: number; // deducted
+  premium: number;
+  holiday: number;
+  overtime: number;
+  nightDiff: number;
+  gross: number;
 }
 
 export interface EmployeePay {
   rateType: "hourly" | "daily";
   rate: number; // PHP per hour or per day
-  hoursPerDay: number; // usually 8; used to convert daily -> hourly
+  hoursPerDay: number; // converts a daily rate to hourly where no shift applies (unworked holiday); 0 = shift length, else 8
   minimumWageEarner: boolean; // exempt from withholding tax
+  /** Flat overtime rate from Settings → Rates (linked to the Rate type, or on the profile for a custom amount). None = overtime is not paid. */
+  overtimeRate?: OvertimeRate | null;
+  /** Peso amount per minute late from Settings → Rates → Late Rate Deduction (by store). None = late uses the per-minute pay formula. */
+  lateRatePerMinute?: number | null;
+  /** Peso amount per minute of undertime from Settings → Rates → Undertime Rate Deduction (per hour already ÷ 60). None = the per-minute pay formula. */
+  undertimeRatePerMinute?: number | null;
+}
+
+export type OvertimeUnit = "hour" | "30min";
+export interface OvertimeRate { unit: OvertimeUnit; amount: number }
+
+/**
+ * Overtime pay for one day's approved minutes: whole blocks only (per hour = 60 min, per 30 minutes = 30 min) x the amount.
+ * The owner's rule (Dec 2026): no 125% / rest day / holiday multipliers and no overtime night differential.
+ */
+export function overtimePayFor(minutes: number, rate: OvertimeRate | null | undefined): number {
+  if (!rate || !(minutes > 0)) return 0;
+  return r2(Math.floor(minutes / (rate.unit === "hour" ? 60 : 30)) * rate.amount);
 }
 
 export interface CashAdvance {
@@ -28,6 +60,7 @@ export interface CashAdvance {
 export interface OtherDeduction {
   label: string;
   amount: number;
+  remarks?: string; // shown on the payslip
 }
 
 export interface PayrollOptions {
@@ -36,6 +69,8 @@ export interface PayrollOptions {
   cutoff: 1 | 2; // 1 = 1st-15th (paid 15th), 2 = 16th-end (paid 30th)
   /** Monthly compensation used for SSS/PhilHealth/Pag-IBIG. Defaults to this cutoff's basic earnings x 2. */
   monthlyBasis?: number;
+  /** Holiday pay entered by payroll staff (Payroll → Holiday pay), added as is. No automatic holiday rate. */
+  holidayPayAmount?: number;
 }
 
 /** DOLE premium multipliers for work on a given day (first 8 hours). */
@@ -43,12 +78,6 @@ export function dayMultiplier(dayType: DayType, restDay: boolean): number {
   const m = { regular: 1.0, special: 1.3, regular_holiday: 2.0, double_holiday: 3.0 }[dayType];
   if (!restDay) return m;
   return dayType === "regular" ? 1.3 : dayType === "special" ? 1.5 : r2(m * 1.3);
-}
-
-/** Overtime multiplier: +25% on ordinary days, +30% of the day rate on rest days/holidays. */
-export function overtimeMultiplier(dayType: DayType, restDay: boolean): number {
-  const m = dayMultiplier(dayType, restDay);
-  return dayType === "regular" && !restDay ? 1.25 : r2(m * 1.3);
 }
 
 export interface PayrollResult {
@@ -73,6 +102,15 @@ export interface PayrollResult {
   totalDeductions: number;
   netPay: number;
   warnings: string[];
+  /** Per-day breakdown of gross pay (days with pay only). */
+  days: DayPay[];
+}
+
+/** Hours per day used for pay: the employee's own value, or when it is 0 the paid hours of their shift, or 8 with no shift. */
+export function effectiveHoursPerDay(hoursPerDay: number, shiftPaidMinutes?: number | null): number {
+  if (hoursPerDay > 0) return hoursPerDay;
+  if (shiftPaidMinutes && shiftPaidMinutes > 0) return shiftPaidMinutes / 60;
+  return 8;
 }
 
 export function computePayroll(
@@ -82,38 +120,72 @@ export function computePayroll(
   cashAdvances: CashAdvance[] = [],
   otherDeductions: OtherDeduction[] = [],
 ): PayrollResult {
-  const hourly = emp.rateType === "daily" ? emp.rate / emp.hoursPerDay : emp.rate;
-  const perMin = hourly / 60;
+  const hoursPerDay = effectiveHoursPerDay(emp.hoursPerDay);
+  const hourly = emp.rateType === "daily" ? emp.rate / hoursPerDay : emp.rate;
+  const hourlyPerMin = hourly / 60;
   const warnings: string[] = [];
 
   let daysPresent = 0, regMin = 0, late = 0, ut = 0, otMin = 0;
   let basic = 0, lateUt = 0, premium = 0, holiday = 0, ot = 0, nd = 0;
 
-  for (const { result: d, dayType, restDay } of days) {
+  const dayPays: DayPay[] = [];
+  const addDay = (date: string, x: Omit<DayPay, "date" | "gross">) => {
+    const gross = x.basic - x.lateUt + x.premium + x.holiday + x.overtime + x.nightDiff;
+    if (x.basic || x.holiday || x.overtime) {
+      dayPays.push({
+        date, basic: r2(x.basic), lateUt: r2(x.lateUt), premium: r2(x.premium), holiday: r2(x.holiday),
+        overtime: r2(x.overtime), nightDiff: r2(x.nightDiff), gross: r2(gross),
+      });
+    }
+  };
+  for (const { result: d, dayType, restDay, holidayPay: dayHoliday = 0 } of days) {
     if (d.status === "incomplete") {
       warnings.push(`${d.date}: only one punch recorded; not paid until corrected`);
+      holiday += dayHoliday;
+      addDay(d.date, { basic: 0, lateUt: 0, premium: 0, holiday: dayHoliday, overtime: 0, nightDiff: 0 });
       continue;
     }
     if (d.status === "absent") {
+      let h = dayHoliday;
       if ((dayType === "regular_holiday" || dayType === "double_holiday") && !restDay) {
-        holiday += hourly * emp.hoursPerDay * (dayType === "double_holiday" ? 2 : 1);
+        const dayRate = emp.rateType === "daily" ? emp.rate : hourly * hoursPerDay; // a daily rate is paid per day
+        h += dayRate * (dayType === "double_holiday" ? 2 : 1);
       }
+      holiday += h;
+      addDay(d.date, { basic: 0, lateUt: 0, premium: 0, holiday: h, overtime: 0, nightDiff: 0 });
       continue;
     }
     const m = dayMultiplier(dayType, restDay);
-    const om = overtimeMultiplier(dayType, restDay);
+    // A daily rate pays one full shift, however long the shift is (e.g. 9 paid hours still earns the daily rate).
+    // Late, undertime, premium and night diff are worked out per minute of that shift. Hourly rates pay per paid minute.
+    const perMin = emp.rateType === "daily" && d.scheduledMinutes > 0 ? emp.rate / d.scheduledMinutes : hourlyPerMin;
     daysPresent++;
     regMin += d.regularMinutes;
     late += d.lateMinutes;
     ut += d.undertimeMinutes;
     otMin += d.overtimeApprovedMinutes;
-    basic += d.scheduledMinutes * perMin;
-    lateUt += Math.min(d.scheduledMinutes, d.lateMinutes + d.undertimeMinutes) * perMin;
-    premium += d.regularMinutes * perMin * (m - 1);
-    ot += d.overtimeApprovedMinutes * perMin * om;
-    nd += d.nightDiffMinutes * perMin * m * 0.1 + d.overtimeNightDiffMinutes * perMin * om * 0.1;
+    const dayBasic = emp.rateType === "daily" ? emp.rate : d.scheduledMinutes * perMin; // a daily rate is paid per day, never per hour
+    // Late and undertime: the store's Late / Undertime Rate Deduction per minute when it has one, else the pay formula.
+    // A day's late + undertime never takes more than that day's basic pay.
+    const lateRate = emp.lateRatePerMinute && emp.lateRatePerMinute > 0 ? emp.lateRatePerMinute : null;
+    const utRate = emp.undertimeRatePerMinute && emp.undertimeRatePerMinute > 0 ? emp.undertimeRatePerMinute : null;
+    const lateUtDay = lateRate || utRate
+      ? Math.min(dayBasic, d.lateMinutes * (lateRate ?? perMin) + d.undertimeMinutes * (utRate ?? perMin))
+      : Math.min(d.scheduledMinutes, d.lateMinutes + d.undertimeMinutes) * perMin;
+    const x = {
+      basic: dayBasic,
+      lateUt: lateUtDay,
+      premium: d.regularMinutes * perMin * (m - 1),
+      holiday: dayHoliday,
+      overtime: overtimePayFor(d.overtimeApprovedMinutes, emp.overtimeRate),
+      nightDiff: d.nightDiffMinutes * perMin * m * 0.1, // regular hours only; overtime is paid at the flat overtime rate
+    };
+    basic += x.basic; lateUt += x.lateUt; premium += x.premium; holiday += x.holiday; ot += x.overtime; nd += x.nightDiff;
+    addDay(d.date, x);
   }
 
+  if (otMin > 0 && !emp.overtimeRate) warnings.push("Approved overtime not paid: no overtime rate for this employee's Rate type (Settings → Rates)");
+  holiday += opts.holidayPayAmount ?? 0;
   basic = r2(basic); lateUt = r2(lateUt); premium = r2(premium);
   holiday = r2(holiday); ot = r2(ot); nd = r2(nd);
   const gross = r2(basic - lateUt + premium + holiday + ot + nd);
@@ -164,6 +236,7 @@ export function computePayroll(
     otherDeductions,
     totalDeductions,
     netPay: r2(gross - totalDeductions),
+    days: dayPays,
     warnings,
   };
 }

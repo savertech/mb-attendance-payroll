@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeDay, manilaTime, nightMinutes, type Shift } from "./attendance";
-import { computePayroll, dayMultiplier, overtimeMultiplier, type EmployeePay } from "./payroll";
+import { computePayroll, dayMultiplier, overtimePayFor, type EmployeePay } from "./payroll";
 import { pagibig, philhealth, sss, sssMsc, withholdingTax } from "./ph-contributions";
 
 const day: Shift = { start: "08:00", end: "17:00", breakMinutes: 60 };
@@ -78,7 +78,7 @@ describe("contributions", () => {
 });
 
 describe("payroll", () => {
-  const emp: EmployeePay = { rateType: "daily", rate: 645, hoursPerDay: 8, minimumWageEarner: true };
+  const emp: EmployeePay = { rateType: "daily", rate: 645, hoursPerDay: 8, minimumWageEarner: true, overtimeRate: { unit: "30min", amount: 50 } };
   const full = (date: string, ot = 0) =>
     computeDay(date, day, [t(date, "08:00"), t(date, ot ? "19:00" : "17:00")], undefined, ot);
 
@@ -88,9 +88,14 @@ describe("payroll", () => {
     expect(dayMultiplier("special", true)).toBe(1.5);
     expect(dayMultiplier("regular_holiday", false)).toBe(2);
     expect(dayMultiplier("regular_holiday", true)).toBe(2.6);
-    expect(overtimeMultiplier("regular", false)).toBe(1.25);
-    expect(overtimeMultiplier("regular", true)).toBe(1.69);
-    expect(overtimeMultiplier("regular_holiday", false)).toBe(2.6);
+  });
+
+  it("overtime is paid in whole blocks at the flat overtime rate", () => {
+    expect(overtimePayFor(120, { unit: "hour", amount: 100 })).toBe(200);
+    expect(overtimePayFor(119, { unit: "hour", amount: 100 })).toBe(100);
+    expect(overtimePayFor(75, { unit: "30min", amount: 45 })).toBe(90);
+    expect(overtimePayFor(29, { unit: "30min", amount: 45 })).toBe(0);
+    expect(overtimePayFor(90, null)).toBe(0);
   });
 
   it("computes gross, deductions and net with cash advance", () => {
@@ -108,11 +113,39 @@ describe("payroll", () => {
     expect(r.daysPresent).toBe(14);
     expect(r.basicPay).toBe(9030); // 14 x 645
     expect(r.lateUndertimeDeduction).toBeCloseTo(30 * (645 / 480), 2);
-    expect(r.overtimePay).toBeCloseTo(120 * (645 / 480) * 1.25, 2);
+    expect(r.overtimePay).toBe(200); // 120 min = 4 blocks of 30 min x 50
     expect(r.withholdingTax).toBe(0);
     expect(r.cashAdvanceDeductions).toEqual([{ id: "CA1", amount: 1000 }]);
     expect(r.netPay).toBeCloseTo(r.grossPay - r.totalDeductions, 2);
     expect(r.netPay).toBeGreaterThan(0);
+  });
+
+  it("a daily rate pays the daily amount for a full day even on a 9-paid-hour shift", () => {
+    const long = { ...day, start: "08:00", end: "18:00", breakMinutes: 60 }; // 9 paid hours
+    const d500: EmployeePay = { ...emp, rate: 500 };
+    const fullDay = computeDay("2026-12-12", long, [t("2026-12-12", "07:55"), t("2026-12-12", "18:31")]);
+    expect(fullDay.scheduledMinutes).toBe(540);
+    const r = computePayroll(d500, [{ result: fullDay, dayType: "regular", restDay: false }], { contributionSchedule: "split", cutoff: 1 });
+    expect(r.basicPay).toBe(500);
+    expect(r.grossPay).toBe(500);
+    expect(r.days[0].gross).toBe(500);
+    // 54 minutes undertime on a 540-minute shift = 1/10 of the day
+    const short = computeDay("2026-12-12", long, [t("2026-12-12", "08:00"), t("2026-12-12", "17:06")]);
+    const r2 = computePayroll(d500, [{ result: short, dayType: "regular", restDay: false }], { contributionSchedule: "split", cutoff: 1 });
+    expect(r2.grossPay).toBe(450);
+  });
+
+  it("a daily rate is paid per day: basic = days x daily rate, never hours x hourly", () => {
+    const d500: EmployeePay = { ...emp, rate: 500, hoursPerDay: 8 };
+    const odd = { ...day, start: "08:00", end: "15:20", breakMinutes: 0 }; // 7h20 paid
+    const days = ["2026-12-01", "2026-12-02", "2026-12-03"].map((dt) => ({
+      result: computeDay(dt, odd, [t(dt, "07:50"), t(dt, "15:30")]), dayType: "regular" as const, restDay: false,
+    }));
+    const r = computePayroll(d500, days, { contributionSchedule: "split", cutoff: 1 });
+    expect(r.basicPay).toBe(1500);
+    expect(r.days.map((x) => x.basic)).toEqual([500, 500, 500]);
+    const hol = computePayroll({ ...d500, hoursPerDay: 0 }, [{ result: computeDay("2026-12-25", odd, []), dayType: "regular_holiday", restDay: false }], { contributionSchedule: "split", cutoff: 2 });
+    expect(hol.holidayPay).toBe(500);
   });
 
   it("pays unworked regular holiday, not special day", () => {
@@ -130,5 +163,42 @@ describe("payroll", () => {
       [{ id: "CA1", balance: 5000, installment: 5000 }]);
     expect(r.netPay).toBe(0);
     expect(r.warnings.length).toBe(1);
+  });
+
+  it("per-day gross pay adds up to gross pay", () => {
+    const late = computeDay("2026-12-02", day, [t("2026-12-02", "08:30"), t("2026-12-02", "17:00")]);
+    const r = computePayroll(emp, [
+      { result: full("2026-12-01", 120), dayType: "regular", restDay: false },
+      { result: late, dayType: "regular", restDay: false, holidayPay: 500 },
+      { result: computeDay("2026-12-03", day, []), dayType: "regular", restDay: false },
+    ], { contributionSchedule: "split", cutoff: 1 });
+    expect(r.days.map((d) => d.date)).toEqual(["2026-12-01", "2026-12-02"]);
+    expect(r.days[0]).toMatchObject({ basic: 645, lateUt: 0, overtime: 200, gross: 845 });
+    expect(r.days[1]).toMatchObject({ basic: 645, lateUt: 40.31, holiday: 500, gross: 1104.69 });
+    expect(r.holidayPay).toBe(500);
+    expect(r.days.reduce((a, d) => a + d.gross, 0)).toBeCloseTo(r.grossPay, 2);
+  });
+});
+
+describe("repeat punches", () => {
+  it("drops punches within 3 minutes of the last kept one", async () => {
+    const { dropRepeatPunches } = await import("./attendance");
+    const d = "2026-12-01";
+    const kept = dropRepeatPunches([t(d, "08:01"), t(d, "07:58"), t(d, "07:59"), t(d, "12:00"), t(d, "12:04"), t(d, "17:00")]);
+    expect(kept.map((x) => x.getTime())).toEqual([t(d, "07:58"), t(d, "12:00"), t(d, "12:04"), t(d, "17:00")].map((x) => x.getTime()));
+  });
+  it("pay uses first and last punch; middle punches and double taps don't matter", () => {
+    const d = "2026-12-01";
+    const r = computeDay(d, day, [t(d, "07:55"), t(d, "07:56"), t(d, "12:02"), t(d, "12:58"), t(d, "17:03"), t(d, "17:04")]);
+    expect(r.status).toBe("present");
+    expect(r.timeIn?.getTime()).toBe(t(d, "07:55").getTime());
+    expect(r.timeOut?.getTime()).toBe(t(d, "17:03").getTime());
+    expect(r.lateMinutes).toBe(0);
+    expect(r.undertimeMinutes).toBe(0);
+    expect(r.regularMinutes).toBe(480);
+  });
+  it("a double tap at clock-in alone stays incomplete", () => {
+    const d = "2026-12-01";
+    expect(computeDay(d, day, [t(d, "07:55"), t(d, "07:56")]).status).toBe("incomplete");
   });
 });

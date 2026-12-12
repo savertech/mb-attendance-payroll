@@ -32,7 +32,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
     where employee_id = ${employeeId} and work_date between ${i.period_start}::date and ${i.period_end}::date
     order by work_date`;
   const sumDays = (k: "regular_minutes" | "late_minutes" | "undertime_minutes" | "overtime_approved_minutes") => days.reduce((a, d) => a + d[k], 0);
-  const details = i.details as unknown as { otherDeductions?: { label: string; amount: number; remarks?: string }[]; days?: DayPay[]; lateRatePerMinute?: number };
+  const details = i.details as unknown as { otherDeductions?: { label: string; amount: number; remarks?: string }[]; days?: DayPay[]; lateRatePerMinute?: number; undertimeRate?: { unit: "minute" | "hour"; amount: number } };
   // Per-day gross pay, saved when the payroll was computed. Older payrolls don't have it until recomputed.
   const dayPay = details.days ? new Map(details.days.map((d) => [d.date, d])) : null;
   const payCell = (date: string) => {
@@ -63,10 +63,13 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
   const lateMin = n("late_minutes") + n("undertime_minutes");
   const perMinFormula = daily ? "(daily rate ÷ paid minutes of the shift)" : "(hourly rate ÷ 60)";
   // With a Late Rate Deduction for the store (Settings → Rates), late is a fixed peso amount per minute; undertime keeps the formula.
+  // Undertime Rate Deduction: per minute, or per hour prorated by the minute (amount ÷ 60).
   const lateRate = details.lateRatePerMinute;
-  const lateNote = !lateMin ? undefined : lateRate
-    ? [n("late_minutes") ? `${n("late_minutes")} min late × ${peso(lateRate)}` : "",
-       n("undertime_minutes") ? `${n("undertime_minutes")} min undertime × ${perMinFormula}` : ""].filter(Boolean).join(" + ")
+  const utRate = details.undertimeRate;
+  const utText = utRate ? (utRate.unit === "hour" ? `(${peso(utRate.amount)} per hour ÷ 60)` : peso(utRate.amount)) : perMinFormula;
+  const lateNote = !lateMin ? undefined : lateRate || utRate
+    ? [n("late_minutes") ? `${n("late_minutes")} min late × ${lateRate ? peso(lateRate) : perMinFormula}` : "",
+       n("undertime_minutes") ? `${n("undertime_minutes")} min undertime × ${utText}` : ""].filter(Boolean).join(" + ")
     : `${lateMin} min × ${perMinFormula}`;
 
   return (

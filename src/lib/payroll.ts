@@ -35,6 +35,8 @@ export interface EmployeePay {
   overtimeRate?: OvertimeRate | null;
   /** Peso amount per minute late from Settings → Rates → Late Rate Deduction (by store). None = late uses the per-minute pay formula. */
   lateRatePerMinute?: number | null;
+  /** Peso amount per minute of undertime from Settings → Rates → Undertime Rate Deduction (per hour already ÷ 60). None = the per-minute pay formula. */
+  undertimeRatePerMinute?: number | null;
 }
 
 export type OvertimeUnit = "hour" | "30min";
@@ -163,10 +165,12 @@ export function computePayroll(
     ut += d.undertimeMinutes;
     otMin += d.overtimeApprovedMinutes;
     const dayBasic = emp.rateType === "daily" ? emp.rate : d.scheduledMinutes * perMin; // a daily rate is paid per day, never per hour
-    // Late: the store's Late Rate Deduction per minute when it has one, else the pay formula. Undertime always uses the pay formula.
+    // Late and undertime: the store's Late / Undertime Rate Deduction per minute when it has one, else the pay formula.
     // A day's late + undertime never takes more than that day's basic pay.
-    const lateUtDay = emp.lateRatePerMinute && emp.lateRatePerMinute > 0
-      ? Math.min(dayBasic, d.lateMinutes * emp.lateRatePerMinute + d.undertimeMinutes * perMin)
+    const lateRate = emp.lateRatePerMinute && emp.lateRatePerMinute > 0 ? emp.lateRatePerMinute : null;
+    const utRate = emp.undertimeRatePerMinute && emp.undertimeRatePerMinute > 0 ? emp.undertimeRatePerMinute : null;
+    const lateUtDay = lateRate || utRate
+      ? Math.min(dayBasic, d.lateMinutes * (lateRate ?? perMin) + d.undertimeMinutes * (utRate ?? perMin))
       : Math.min(d.scheduledMinutes, d.lateMinutes + d.undertimeMinutes) * perMin;
     const x = {
       basic: dayBasic,

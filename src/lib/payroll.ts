@@ -33,6 +33,8 @@ export interface EmployeePay {
   minimumWageEarner: boolean; // exempt from withholding tax
   /** Flat overtime rate from Settings → Rates (linked to the Rate type, or on the profile for a custom amount). None = overtime is not paid. */
   overtimeRate?: OvertimeRate | null;
+  /** Peso amount per minute late from Settings → Rates → Late Rate Deduction (by store). None = late uses the per-minute pay formula. */
+  lateRatePerMinute?: number | null;
 }
 
 export type OvertimeUnit = "hour" | "30min";
@@ -160,9 +162,15 @@ export function computePayroll(
     late += d.lateMinutes;
     ut += d.undertimeMinutes;
     otMin += d.overtimeApprovedMinutes;
+    const dayBasic = emp.rateType === "daily" ? emp.rate : d.scheduledMinutes * perMin; // a daily rate is paid per day, never per hour
+    // Late: the store's Late Rate Deduction per minute when it has one, else the pay formula. Undertime always uses the pay formula.
+    // A day's late + undertime never takes more than that day's basic pay.
+    const lateUtDay = emp.lateRatePerMinute && emp.lateRatePerMinute > 0
+      ? Math.min(dayBasic, d.lateMinutes * emp.lateRatePerMinute + d.undertimeMinutes * perMin)
+      : Math.min(d.scheduledMinutes, d.lateMinutes + d.undertimeMinutes) * perMin;
     const x = {
-      basic: emp.rateType === "daily" ? emp.rate : d.scheduledMinutes * perMin, // a daily rate is paid per day, never per hour
-      lateUt: Math.min(d.scheduledMinutes, d.lateMinutes + d.undertimeMinutes) * perMin,
+      basic: dayBasic,
+      lateUt: lateUtDay,
       premium: d.regularMinutes * perMin * (m - 1),
       holiday: dayHoliday,
       overtime: overtimePayFor(d.overtimeApprovedMinutes, emp.overtimeRate),

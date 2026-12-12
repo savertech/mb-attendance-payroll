@@ -5,6 +5,8 @@ import { sql } from "@/lib/db";
 import { currentAccount } from "@/lib/accounts";
 import { ensureOvertimeRates, ensurePayRates, OT_UNIT_LABEL } from "@/lib/pay-rates";
 import { FlashNotice } from "../../flash-notice";
+import { StorePicker } from "../accounts/store-picker";
+import { ensureLateRates } from "@/lib/late-rates";
 
 export const dynamic = "force-dynamic";
 
@@ -128,6 +130,57 @@ async function deleteOtRate(fd: FormData) {
   back(`Deleted ${t.name}.`);
 }
 
+// ---------- Late Rate Deduction ----------
+
+async function saveLateRate(fd: FormData) {
+  "use server";
+  await canEdit();
+  await ensureLateRates();
+  const id = String(fd.get("id") ?? "");
+  const editing = UUID.test(id);
+  const amount = Math.round(Number(fd.get("amount")) * 100) / 100;
+  if (!(amount > 0) || amount > 10000) back("Enter a late deduction per minute greater than 0.", true);
+  const all = fd.get("all_stores") === "1";
+  const picked = all ? [] : fd.getAll("store_ids").map(String).filter((v) => UUID.test(v));
+  const storeIds = picked.length ? (await sql<{ id: string }[]>`select id from stores where id = any(${picked}::uuid[])`).map((r) => r.id) : [];
+  if (!all && storeIds.length === 0) back("Tick the stores this late rate applies to, or All stores.", true);
+  // A store can only have one late rate, so a store already in another entry is refused.
+  if (all) {
+    const [other] = await sql`select 1 from late_rates where all_stores and id::text <> ${id}`;
+    if (other) back("Another late rate already applies to All stores. Edit that one instead.", true);
+  } else {
+    const clash = await sql<{ name: string; amount: string }[]>`
+      select st.name, r.amount_per_minute::text as amount from late_rate_stores ls join stores st on st.id = ls.store_id join late_rates r on r.id = ls.late_rate_id
+      where ls.store_id = any(${storeIds}::uuid[]) and ls.late_rate_id::text <> ${id} order by st.name`;
+    if (clash.length) back(`${clash.map((c) => `${c.name} (${peso(Number(c.amount))}/min)`).join(", ")} already ${clash.length === 1 ? "has" : "have"} a late rate. A store can have only one: untick it there first.`, true);
+  }
+  await sql.begin(async (tx) => {
+    let rateId = id;
+    if (editing) {
+      const res = await tx`update late_rates set amount_per_minute = ${amount}, all_stores = ${all} where id = ${id}`;
+      if (!res.count) back("Late rate not found.", true);
+      await tx`delete from late_rate_stores where late_rate_id = ${id}`;
+    } else {
+      [{ id: rateId }] = await tx<{ id: string }[]>`insert into late_rates (amount_per_minute, all_stores) values (${amount}, ${all}) returning id`;
+    }
+    if (storeIds.length) await tx`insert into late_rate_stores ${tx(storeIds.map((store_id) => ({ store_id, late_rate_id: rateId })))}`;
+  });
+  revalidatePath(PAGE);
+  back(`${editing ? "Saved" : "Added"} late rate ${peso(amount)} per minute for ${all ? "all stores" : plural(storeIds.length, "store")}. Recompute any draft payroll.`);
+}
+
+async function deleteLateRate(fd: FormData) {
+  "use server";
+  await canEdit();
+  await ensureLateRates();
+  const id = String(fd.get("id") ?? "");
+  if (!UUID.test(id)) back("Late rate not found.", true);
+  const res = await sql`delete from late_rates where id = ${id}`;
+  if (!res.count) back("Late rate not found.", true);
+  revalidatePath(PAGE);
+  back("Deleted the late rate. Those stores go back to the usual late formula. Recompute any draft payroll.");
+}
+
 export default async function Rates({ searchParams }: { searchParams: Promise<{ msg?: string; error?: string }> }) {
   const sp = await searchParams;
   const me = await currentAccount();
@@ -141,6 +194,24 @@ export default async function Rates({ searchParams }: { searchParams: Promise<{ 
            (select count(*)::int from pay_rates p where p.overtime_rate_id = r.id) as rates,
            (select count(*)::int from employees e where e.pay_rate_id is null and e.overtime_rate_id = r.id) as emps
     from overtime_rates r order by r.name`;
+  await ensureLateRates();
+  const stores = await sql<{ id: string; name: string; active: boolean }[]>`select id, name, active from stores order by name`;
+  const lateRates = await sql<{ id: string; amount: string; all_stores: boolean; store_ids: string[] }[]>`
+    select r.id, r.amount_per_minute::text as amount, r.all_stores,
+           coalesce(array_agg(ls.store_id::text) filter (where ls.store_id is not null), '{}') as store_ids
+    from late_rates r left join late_rate_stores ls on ls.late_rate_id = r.id
+    group by r.id order by r.all_stores, r.amount_per_minute, r.created_at`;
+  const storeName = new Map(stores.map((st) => [st.id, st.name]));
+  const allEntry = lateRates.find((r) => r.all_stores);
+  // For one entry's picker: stores in other entries are greyed out, and "All stores" if another entry has it.
+  const takenFor = (entryId: string | null) => {
+    const t: Record<string, string> = {};
+    for (const r of lateRates) if (r.id !== entryId) for (const sid of r.store_ids) t[sid] = `has ${peso(Number(r.amount))}/min`;
+    return t;
+  };
+  const pickerStores = (ticked: string[]) => stores.filter((st) => st.active || ticked.includes(st.id));
+  const coveredByAll = allEntry ? stores.filter((st) => st.active && !lateRates.some((r) => r.store_ids.includes(st.id))).length : 0;
+  const noLateRate = allEntry ? [] : stores.filter((st) => st.active && !lateRates.some((r) => r.store_ids.includes(st.id)));
   const [{ custom }] = await sql<{ custom: number }[]>`select count(*)::int as custom from employees where pay_rate_id is null`;
 
   const basisSelect = (v = "daily") => (
@@ -245,6 +316,50 @@ export default async function Rates({ searchParams }: { searchParams: Promise<{ 
           {unitSelect()}
           <input name="amount" type="number" min="0.01" step="0.01" required placeholder="Amount (₱)" aria-label="New overtime amount (₱)" style={{ width: "9em" }} />
           <button type="submit">Add overtime rate</button>
+        </form>
+      </section>
+      <section className="card stack">
+        <h2>Late Rate Deduction</h2>
+        <p className="muted">
+          Set how much is deducted for each minute late, and the stores it applies to. Late still starts counting after the
+          store&apos;s grace period (Settings → Stores &amp; Shifts), from the shift start. A store can be in only one late rate.
+          &quot;All stores&quot; covers every store not ticked in another late rate, including stores added later.
+          Stores with no late rate keep the usual formula: minutes late × (daily rate ÷ paid minutes of the shift), or hourly rate ÷ 60.
+          Undertime always uses that usual formula. A day&apos;s late and undertime never take more than that day&apos;s pay.
+          After a change, recompute any draft payroll; finalized payrolls never change.
+        </p>
+        {lateRates.length === 0 && <p className="muted">No late rates yet, so every store uses the usual formula. Add one below.</p>}
+        {lateRates.map((r) => (
+          <div className="type-row row-form" key={r.id}>
+            <form action={saveLateRate} className="type-row">
+              <input type="hidden" name="id" value={r.id} />
+              <label className="mini">₱ per minute late<input name="amount" type="number" min="0.01" step="0.01" defaultValue={r.amount} required style={{ width: "7em" }} /></label>
+              <StorePicker key={`${r.id}-${r.amount}-${r.all_stores}-${r.store_ids.join(",")}`} stores={pickerStores(r.store_ids)} selected={r.store_ids} allStores={r.all_stores}
+                label={`Stores for late rate ${peso(Number(r.amount))}`} allNote="(stores not in another late rate)"
+                taken={takenFor(r.id)} allTaken={allEntry && allEntry.id !== r.id ? `(another late rate has it)` : undefined} />
+              <button type="submit" className="secondary">Save</button>
+            </form>
+            <span className="muted">
+              {peso(Number(r.amount))}/min · {r.all_stores
+                ? `All other stores (${plural(coveredByAll, "store")} now)`
+                : r.store_ids.map((sid) => storeName.get(sid) ?? "?").join(", ")}
+            </span>
+            <form action={deleteLateRate}>
+              <input type="hidden" name="id" value={r.id} />
+              <button type="submit" className="danger">Delete</button>
+            </form>
+          </div>
+        ))}
+        {lateRates.length > 0 && noLateRate.length > 0 && (
+          <p className="muted small-note">No late rate (usual formula): {noLateRate.map((st) => st.name).join(", ")}.</p>
+        )}
+        <h3>New late rate</h3>
+        <form action={saveLateRate} className="inline row-form">
+          <label className="mini">₱ per minute late<input name="amount" type="number" min="0.01" step="0.01" required placeholder="e.g. 2.00" style={{ width: "7em" }} /></label>
+          <StorePicker key={`new-${lateRates.length}-${sp.msg ?? sp.error ?? ""}`} stores={pickerStores([])} selected={[]} allStores={false}
+            label="Stores for the new late rate" allNote="(stores not in another late rate)"
+            taken={takenFor(null)} allTaken={allEntry ? "(another late rate has it)" : undefined} />
+          <button type="submit">Add late rate</button>
         </form>
       </section>
     </>

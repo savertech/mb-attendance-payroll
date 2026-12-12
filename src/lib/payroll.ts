@@ -29,7 +29,7 @@ export interface DayPay {
 export interface EmployeePay {
   rateType: "hourly" | "daily";
   rate: number; // PHP per hour or per day
-  hoursPerDay: number; // usually 8; used to convert daily -> hourly
+  hoursPerDay: number; // usually 8; converts a daily rate to hourly where no shift applies (unworked holiday)
   minimumWageEarner: boolean; // exempt from withholding tax
   /** Flat overtime rate from Settings → Rates (linked to the Rate type, or on the profile for a custom amount). None = overtime is not paid. */
   overtimeRate?: OvertimeRate | null;
@@ -110,7 +110,7 @@ export function computePayroll(
   otherDeductions: OtherDeduction[] = [],
 ): PayrollResult {
   const hourly = emp.rateType === "daily" ? emp.rate / emp.hoursPerDay : emp.rate;
-  const perMin = hourly / 60;
+  const hourlyPerMin = hourly / 60;
   const warnings: string[] = [];
 
   let daysPresent = 0, regMin = 0, late = 0, ut = 0, otMin = 0;
@@ -143,6 +143,9 @@ export function computePayroll(
       continue;
     }
     const m = dayMultiplier(dayType, restDay);
+    // A daily rate pays one full shift, however long the shift is (e.g. 9 paid hours still earns the daily rate).
+    // Late, undertime, premium and night diff are worked out per minute of that shift. Hourly rates pay per paid minute.
+    const perMin = emp.rateType === "daily" && d.scheduledMinutes > 0 ? emp.rate / d.scheduledMinutes : hourlyPerMin;
     daysPresent++;
     regMin += d.regularMinutes;
     late += d.lateMinutes;

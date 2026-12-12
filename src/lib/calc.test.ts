@@ -120,6 +120,21 @@ describe("payroll", () => {
     expect(r.netPay).toBeGreaterThan(0);
   });
 
+  it("a daily rate pays the daily amount for a full day even on a 9-paid-hour shift", () => {
+    const long = { ...day, start: "08:00", end: "18:00", breakMinutes: 60 }; // 9 paid hours
+    const d500: EmployeePay = { ...emp, rate: 500 };
+    const fullDay = computeDay("2026-12-12", long, [t("2026-12-12", "07:55"), t("2026-12-12", "18:31")]);
+    expect(fullDay.scheduledMinutes).toBe(540);
+    const r = computePayroll(d500, [{ result: fullDay, dayType: "regular", restDay: false }], { contributionSchedule: "split", cutoff: 1 });
+    expect(r.basicPay).toBe(500);
+    expect(r.grossPay).toBe(500);
+    expect(r.days[0].gross).toBe(500);
+    // 54 minutes undertime on a 540-minute shift = 1/10 of the day
+    const short = computeDay("2026-12-12", long, [t("2026-12-12", "08:00"), t("2026-12-12", "17:06")]);
+    const r2 = computePayroll(d500, [{ result: short, dayType: "regular", restDay: false }], { contributionSchedule: "split", cutoff: 1 });
+    expect(r2.grossPay).toBe(450);
+  });
+
   it("pays unworked regular holiday, not special day", () => {
     const absent = computeDay("2026-12-25", day, []);
     const r = computePayroll(emp, [

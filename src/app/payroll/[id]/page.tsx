@@ -173,7 +173,7 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
 
       {items.length > 0 && <TableSearch tableId="payroll-items" placeholder="Search employee name or ID" />}
       <div className="table-wrap">
-        <table id="payroll-items">
+        <table id="payroll-items" className="freeze-first">
           <thead><tr>
             <th>Employee</th><th>Store</th><th className="num">Days</th><th className="num">Late (min)</th><th className="num">OT (h)</th>
             <th className="num">Gross</th><th className="num">SSS</th><th className="num">PhilHealth</th><th className="num">Pag-IBIG</th>

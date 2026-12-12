@@ -35,7 +35,7 @@ export default async function StorePage({ params }: { params: Promise<{ id: stri
         <div className="kpi"><span>Day off</span><b>{store.dayOff}</b></div>
       </section>
       <div className="table-wrap">
-        <table>
+        <table className="freeze-first">
           <thead><tr><th>Employee</th><th>Status</th><th>Shift</th><th>Time in</th><th>Time out</th><th>Late</th></tr></thead>
           <tbody>
             {rows.map((r) => (

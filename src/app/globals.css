@@ -152,13 +152,16 @@ h3 { font-size: 14px; margin: 8px 0 0; }
 .roster th.today { color: var(--accent); }
 .roster .holiday { font-size: 11px; font-weight: 400; color: var(--warn); max-width: 140px; white-space: normal; }
 .roster tfoot td { font-size: 12px; color: var(--muted); }
-/* Keep the Employee column (header, names, "On duty") frozen while the week scrolls sideways. */
-.roster th:first-child, .roster td:first-child { position: sticky; left: 0; z-index: 2; background: var(--surface); box-shadow: inset -1px 0 0 var(--line), 4px 0 6px -4px rgba(16,24,40,.18); }
-.roster thead th:first-child { background: var(--bg); z-index: 3; }
+/* .freeze-first: keep the first column (employee names) frozen while a wide table scrolls sideways.
+   Child combinators keep nested detail tables out; full-width (colspan) cells scroll normally. */
+.freeze-first > * > tr > :first-child:not([colspan]) { position: sticky; left: 0; z-index: 2; background: var(--surface); box-shadow: inset -1px 0 0 var(--line), 4px 0 6px -4px rgba(16,24,40,.18); }
+.freeze-first > thead > tr > :first-child { background: var(--bg); z-index: 3; }
+/* When a row's details are expanded the name column grows wide, so the whole table scrolls normally. */
+.freeze-first:has(> tbody > tr > td:first-child details[open]) > * > tr > :first-child { position: static; box-shadow: none; }
 @media (max-width: 700px) {
-  .roster th:first-child, .roster td:first-child { white-space: normal; min-width: 96px; max-width: 132px; overflow-wrap: anywhere; }
+  .freeze-first > * > tr > :first-child:not([colspan]) { white-space: normal; min-width: 96px; max-width: 132px; overflow-wrap: anywhere; }
 }
-@media print { .roster th:first-child, .roster td:first-child { position: static; box-shadow: none; } }
+@media print { .freeze-first > * > tr > :first-child { position: static !important; box-shadow: none !important; } }
 .print-only { display: none; }
 @media print {
   .print-only { display: block; }

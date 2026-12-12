@@ -6,6 +6,7 @@ import { loadAutoMatchShift, saveAutoMatchShift } from "@/lib/attendance-setting
 import { FlashNotice } from "../../flash-notice";
 import { DeleteRow } from "./delete-button";
 import { ensureStoreBoardOrder } from "@/lib/store-board-order";
+import { ensureShiftStores, loadShiftStores } from "@/lib/shift-stores";
 
 export const dynamic = "force-dynamic";
 
@@ -58,12 +59,25 @@ async function saveShift(fd: FormData) {
   const active = fd.get("active") !== "0";
   if (!name || !time.test(start) || !time.test(end) || brk === null) back("Shift needs a name, start and end time, and break minutes.", true);
   if (start === end) back("Start and end time can't be the same.", true);
-  if (/^[0-9a-f-]{36}$/i.test(id)) {
-    await sql`update shifts set name = ${name}, start_time = ${start}, end_time = ${end}, break_minutes = ${brk}, active = ${active} where id = ${id}`;
-  } else {
-    await sql`insert into shifts (name, start_time, end_time, break_minutes) values (${name}, ${start}, ${end}, ${brk})`;
-  }
-  back("Shift saved. Changes apply to payroll computed from now on.");
+  const picked = fd.getAll("store_ids").map(String).filter((v) => /^[0-9a-f-]{36}$/i.test(v));
+  await ensureShiftStores();
+  const storeIds = picked.length
+    ? (await sql<{ id: string }[]>`select id from stores where id = any(${picked}::uuid[])`).map((r) => r.id)
+    : [];
+  await sql.begin(async (tx) => {
+    let shiftId = id;
+    if (/^[0-9a-f-]{36}$/i.test(id)) {
+      await tx`update shifts set name = ${name}, start_time = ${start}, end_time = ${end}, break_minutes = ${brk}, active = ${active} where id = ${id}`;
+    } else {
+      [{ id: shiftId }] = await tx<{ id: string }[]>`insert into shifts (name, start_time, end_time, break_minutes) values (${name}, ${start}, ${end}, ${brk}) returning id`;
+    }
+    await tx`delete from shift_stores where shift_id = ${shiftId}`;
+    if (storeIds.length) {
+      await tx`insert into shift_stores ${tx(storeIds.map((store_id) => ({ shift_id: shiftId, store_id })))}`;
+    }
+  });
+  revalidatePath("/schedule");
+  back(`Shift saved${storeIds.length ? ` for ${storeIds.length} store${storeIds.length === 1 ? "" : "s"}` : " for all stores"}. Changes apply to payroll computed from now on.`);
 }
 
 async function saveAutoMatch(fd: FormData) {
@@ -90,6 +104,9 @@ export default async function Settings({ searchParams }: { searchParams: Promise
     select sh.id, sh.name, to_char(sh.start_time, 'HH24:MI') as start_time, to_char(sh.end_time, 'HH24:MI') as end_time, sh.break_minutes, sh.active,
            (select count(*)::int from employees e where e.shift_id = sh.id and e.active) as staff
     from shifts sh order by sh.active desc, sh.start_time`;
+  const shiftStores = await loadShiftStores();
+  const storeName = new Map(stores.map((s) => [s.id, s.name]));
+  const pickable = stores.filter((s) => s.active);
 
   const autoMatch = await loadAutoMatchShift();
   const storeRow = (s?: (typeof stores)[number]) => (
@@ -110,6 +127,26 @@ export default async function Settings({ searchParams }: { searchParams: Promise
     {s && isAdmin && <DeleteRow kind="store" id={s.id} name={s.name} />}
     </div>
   );
+  // Stores the shift applies to. None ticked = all stores. Closed stores still show if already ticked.
+  const storePicker = (ticked: string[]) => {
+    const names = ticked.map((id) => storeName.get(id)).filter(Boolean) as string[];
+    const label = names.length === 0 ? "All stores" : names.length <= 2 ? names.join(", ") : `${names.length} stores`;
+    const choices = [...pickable, ...stores.filter((s) => !s.active && ticked.includes(s.id))];
+    return (
+      <details className="store-pick">
+        <summary title={names.join(", ") || "All stores"}>Stores: <b>{label}</b></summary>
+        <div className="store-pick-panel">
+          <p className="muted">Tick the stores that use this shift. Leave all unticked to use it at every store.</p>
+          {choices.map((st) => (
+            <label key={st.id} className="check">
+              <input type="checkbox" name="store_ids" value={st.id} defaultChecked={ticked.includes(st.id)} />
+              <span>{st.name}{!st.active && " (closed)"}</span>
+            </label>
+          ))}
+        </div>
+      </details>
+    );
+  };
   const shiftRow = (s?: (typeof shifts)[number]) => (
     <div className="row-with-delete" key={s?.id ?? "new"}>
     <form action={saveShift} className="inline row-form">
@@ -118,6 +155,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       <label className="mini">Start<input name="start_time" type="time" defaultValue={s?.start_time ?? "08:00"} required /></label>
       <label className="mini">End<input name="end_time" type="time" defaultValue={s?.end_time ?? "17:00"} required /></label>
       <label className="mini">Break (min)<input name="break_minutes" type="number" min={0} max={240} defaultValue={s?.break_minutes ?? 60} className="xs" /></label>
+      {storePicker(s ? (shiftStores.get(s.id) ?? []) : [])}
       {s && <select name="active" defaultValue={s.active ? "1" : "0"} aria-label="Status"><option value="1">In use</option><option value="0">Retired</option></select>}
       <button type="submit" className={s ? "secondary" : ""}>{s ? "Save" : "Add shift"}</button>
       {s && <span className="muted">{s.staff} staff</span>}
@@ -142,7 +180,9 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       </section>
       <section className="card stack">
         <h2>Shifts</h2>
-        <p className="muted">An end time earlier than the start time means the shift ends the next day (night shift).</p>
+        <p className="muted">An end time earlier than the start time means the shift ends the next day (night shift).
+          Stores = where the shift is used: the Schedule page only offers a store the shifts ticked for it.
+          A shift with no stores ticked is used at all stores. Press Save after changing the ticks.</p>
         {shifts.map((s) => shiftRow(s))}
         <h3>New shift</h3>
         {shiftRow()}

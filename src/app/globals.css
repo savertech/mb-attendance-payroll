@@ -501,3 +501,13 @@ a.card.store-card:hover { border-color: var(--accent); }
 @keyframes device-blink { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .device-light.off { animation: none; } }
 .device-offline { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: var(--bad); }
+
+/* Settings → Stores & Shifts: per-shift store picker (drop-down panel inside the row form). */
+.store-pick { position: relative; }
+.store-pick summary { cursor: pointer; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; list-style: none; }
+.store-pick summary::-webkit-details-marker { display: none; }
+.store-pick summary::after { content: " ▾"; }
+.store-pick-panel { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 260px; max-height: 340px; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.12);
+  display: flex; flex-direction: column; gap: 6px; }
+.store-pick-panel .muted { margin: 0 0 4px; font-size: .85em; white-space: normal; }

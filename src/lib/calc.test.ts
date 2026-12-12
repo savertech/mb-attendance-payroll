@@ -135,6 +135,19 @@ describe("payroll", () => {
     expect(r2.grossPay).toBe(450);
   });
 
+  it("a daily rate is paid per day: basic = days x daily rate, never hours x hourly", () => {
+    const d500: EmployeePay = { ...emp, rate: 500, hoursPerDay: 8 };
+    const odd = { ...day, start: "08:00", end: "15:20", breakMinutes: 0 }; // 7h20 paid
+    const days = ["2026-12-01", "2026-12-02", "2026-12-03"].map((dt) => ({
+      result: computeDay(dt, odd, [t(dt, "07:50"), t(dt, "15:30")]), dayType: "regular" as const, restDay: false,
+    }));
+    const r = computePayroll(d500, days, { contributionSchedule: "split", cutoff: 1 });
+    expect(r.basicPay).toBe(1500);
+    expect(r.days.map((x) => x.basic)).toEqual([500, 500, 500]);
+    const hol = computePayroll({ ...d500, hoursPerDay: 0 }, [{ result: computeDay("2026-12-25", odd, []), dayType: "regular_holiday", restDay: false }], { contributionSchedule: "split", cutoff: 2 });
+    expect(hol.holidayPay).toBe(500);
+  });
+
   it("pays unworked regular holiday, not special day", () => {
     const absent = computeDay("2026-12-25", day, []);
     const r = computePayroll(emp, [

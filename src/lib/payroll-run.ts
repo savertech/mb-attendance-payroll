@@ -9,7 +9,7 @@ import { computePayroll, effectiveHoursPerDay, type DayType, type PayDay } from 
 import { datesBetween, dayOfWeek } from "./periods";
 import { EMPLOYEE_OT_JOIN, ensureOvertimeRates } from "./pay-rates";
 import { ensureSeparationDates } from "./separation";
-import { lateRateFor, loadLateRates } from "./late-rates";
+import { lateRateFor, loadLateRates, loadUndertimeRates, undertimePerMinute, undertimeRateFor } from "./late-rates";
 import { diffPayroll, type DaySnapshot, type ItemSnapshot, type PayrollChanges } from "./payroll-changes";
 
 const hhmm = (t: string) => t.slice(0, 5);
@@ -109,7 +109,7 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
 
   await ensureSeparationDates();
   await ensureOvertimeRates();
-  const lateRates = await loadLateRates();
+  const [lateRates, utRates] = await Promise.all([loadLateRates(), loadUndertimeRates()]);
   const emps = await sql<{
     id: string; store_id: string; rest_days: number[]; rate_type: "hourly" | "daily"; rate: string;
     hours_per_day: string; minimum_wage_earner: boolean; start_time: string | null; end_time: string | null;
@@ -246,10 +246,11 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
     if (e.separated_on && !days.some((d) => d.result.status === "present" || d.result.status === "incomplete")) continue;
     if (e.separated_on) scheduleNotes.push(`Separated on ${fmtDay(e.separated_on)}: paid for days up to that date only. Not included in later cutoffs.`);
     const lateRate = lateRateFor(lateRates, e.store_id);
+    const utRate = undertimeRateFor(utRates, e.store_id);
     const pay = computePayroll(
       { rateType: e.rate_type, rate: Number(e.rate), hoursPerDay: effectiveHoursPerDay(Number(e.hours_per_day), shiftPaidMinutes(e.start_time, e.end_time, e.break_minutes)), minimumWageEarner: e.minimum_wage_earner,
         overtimeRate: e.ot_unit && e.ot_amount ? { unit: e.ot_unit, amount: Number(e.ot_amount) } : null,
-        lateRatePerMinute: lateRate },
+        lateRatePerMinute: lateRate, undertimeRatePerMinute: utRate ? undertimePerMinute(utRate) : null },
       days,
       { contributionSchedule: "split", cutoff: period.cutoff },
       (advancesBy.get(e.id) ?? []).map((a) => ({ id: a.id, balance: Number(a.balance), installment: installmentFor(a, period) })),
@@ -266,7 +267,7 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
       cash_advance_total: pay.cashAdvanceDeductions.reduce((a, c) => a + c.amount, 0),
       other_deductions_total: pay.otherDeductions.reduce((a, c) => a + c.amount, 0),
       total_deductions: pay.totalDeductions, net_pay: pay.netPay,
-      details: { cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings, scheduleNotes, holidayNotes, days: pay.days, ...(lateRate ? { lateRatePerMinute: lateRate } : {}) },
+      details: { cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings, scheduleNotes, holidayNotes, days: pay.days, ...(lateRate ? { lateRatePerMinute: lateRate } : {}), ...(utRate ? { undertimeRate: utRate } : {}) },
     });
   }
   return { dayRows, itemRows, warnings };

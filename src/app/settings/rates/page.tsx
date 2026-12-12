@@ -6,7 +6,7 @@ import { currentAccount } from "@/lib/accounts";
 import { ensureOvertimeRates, ensurePayRates, OT_UNIT_LABEL } from "@/lib/pay-rates";
 import { FlashNotice } from "../../flash-notice";
 import { StorePicker } from "../accounts/store-picker";
-import { ensureLateRates } from "@/lib/late-rates";
+import { ensureLateRates, ensureUndertimeRates } from "@/lib/late-rates";
 
 export const dynamic = "force-dynamic";
 
@@ -181,6 +181,61 @@ async function deleteLateRate(fd: FormData) {
   back("Deleted the late rate. Those stores go back to the usual late formula. Recompute any draft payroll.");
 }
 
+// ---------- Undertime Rate Deduction ----------
+
+const UT_UNIT_LABEL = { minute: "per minute", hour: "per hour" } as const;
+
+async function saveUtRate(fd: FormData) {
+  "use server";
+  await canEdit();
+  await ensureUndertimeRates();
+  const id = String(fd.get("id") ?? "");
+  const editing = UUID.test(id);
+  const unit = String(fd.get("unit") ?? "");
+  if (unit !== "minute" && unit !== "hour") back("Choose per minute or per hour for the undertime rate.", true);
+  const amount = Math.round(Number(fd.get("amount")) * 100) / 100;
+  if (!(amount > 0) || amount > 100000) back("Enter an undertime amount greater than 0.", true);
+  const all = fd.get("all_stores") === "1";
+  const picked = all ? [] : fd.getAll("store_ids").map(String).filter((v) => UUID.test(v));
+  const storeIds = picked.length ? (await sql<{ id: string }[]>`select id from stores where id = any(${picked}::uuid[])`).map((r) => r.id) : [];
+  if (!all && storeIds.length === 0) back("Tick the stores this undertime rate applies to, or All stores.", true);
+  // A store can only have one undertime rate, so a store already in another entry is refused.
+  if (all) {
+    const [other] = await sql`select 1 from undertime_rates where all_stores and id::text <> ${id}`;
+    if (other) back("Another undertime rate already applies to All stores. Edit that one instead.", true);
+  } else {
+    const clash = await sql<{ name: string; unit: "minute" | "hour"; amount: string }[]>`
+      select st.name, r.unit, r.amount::text from undertime_rate_stores us join stores st on st.id = us.store_id join undertime_rates r on r.id = us.undertime_rate_id
+      where us.store_id = any(${storeIds}::uuid[]) and us.undertime_rate_id::text <> ${id} order by st.name`;
+    if (clash.length) back(`${clash.map((c) => `${c.name} (${peso(Number(c.amount))} ${UT_UNIT_LABEL[c.unit]})`).join(", ")} already ${clash.length === 1 ? "has" : "have"} an undertime rate. A store can have only one: untick it there first.`, true);
+  }
+  await sql.begin(async (tx) => {
+    let rateId = id;
+    if (editing) {
+      const res = await tx`update undertime_rates set unit = ${unit}, amount = ${amount}, all_stores = ${all} where id = ${id}`;
+      if (!res.count) back("Undertime rate not found.", true);
+      await tx`delete from undertime_rate_stores where undertime_rate_id = ${id}`;
+    } else {
+      [{ id: rateId }] = await tx<{ id: string }[]>`insert into undertime_rates (unit, amount, all_stores) values (${unit}, ${amount}, ${all}) returning id`;
+    }
+    if (storeIds.length) await tx`insert into undertime_rate_stores ${tx(storeIds.map((store_id) => ({ store_id, undertime_rate_id: rateId })))}`;
+  });
+  revalidatePath(PAGE);
+  back(`${editing ? "Saved" : "Added"} undertime rate ${peso(amount)} ${UT_UNIT_LABEL[unit as "minute" | "hour"]} for ${all ? "all stores" : plural(storeIds.length, "store")}. Recompute any draft payroll.`);
+}
+
+async function deleteUtRate(fd: FormData) {
+  "use server";
+  await canEdit();
+  await ensureUndertimeRates();
+  const id = String(fd.get("id") ?? "");
+  if (!UUID.test(id)) back("Undertime rate not found.", true);
+  const res = await sql`delete from undertime_rates where id = ${id}`;
+  if (!res.count) back("Undertime rate not found.", true);
+  revalidatePath(PAGE);
+  back("Deleted the undertime rate. Those stores go back to the usual undertime formula. Recompute any draft payroll.");
+}
+
 export default async function Rates({ searchParams }: { searchParams: Promise<{ msg?: string; error?: string }> }) {
   const sp = await searchParams;
   const me = await currentAccount();
@@ -212,6 +267,26 @@ export default async function Rates({ searchParams }: { searchParams: Promise<{ 
   const pickerStores = (ticked: string[]) => stores.filter((st) => st.active || ticked.includes(st.id));
   const coveredByAll = allEntry ? stores.filter((st) => st.active && !lateRates.some((r) => r.store_ids.includes(st.id))).length : 0;
   const noLateRate = allEntry ? [] : stores.filter((st) => st.active && !lateRates.some((r) => r.store_ids.includes(st.id)));
+  await ensureUndertimeRates();
+  const utRates = await sql<{ id: string; unit: "minute" | "hour"; amount: string; all_stores: boolean; store_ids: string[] }[]>`
+    select r.id, r.unit, r.amount::text, r.all_stores,
+           coalesce(array_agg(us.store_id::text) filter (where us.store_id is not null), '{}') as store_ids
+    from undertime_rates r left join undertime_rate_stores us on us.undertime_rate_id = r.id
+    group by r.id order by r.all_stores, r.unit, r.amount, r.created_at`;
+  const utAll = utRates.find((r) => r.all_stores);
+  const utTakenFor = (entryId: string | null) => {
+    const t: Record<string, string> = {};
+    for (const r of utRates) if (r.id !== entryId) for (const sid of r.store_ids) t[sid] = `has ${peso(Number(r.amount))} ${UT_UNIT_LABEL[r.unit]}`;
+    return t;
+  };
+  const utCoveredByAll = utAll ? stores.filter((st) => st.active && !utRates.some((r) => r.store_ids.includes(st.id))).length : 0;
+  const noUtRate = utAll ? [] : stores.filter((st) => st.active && !utRates.some((r) => r.store_ids.includes(st.id)));
+  const utUnitSelect = (v = "minute") => (
+    <select name="unit" defaultValue={v} aria-label="Undertime unit">
+      <option value="minute">Per minute</option>
+      <option value="hour">Per hour</option>
+    </select>
+  );
   const [{ custom }] = await sql<{ custom: number }[]>`select count(*)::int as custom from employees where pay_rate_id is null`;
 
   const basisSelect = (v = "daily") => (
@@ -325,7 +400,7 @@ export default async function Rates({ searchParams }: { searchParams: Promise<{ 
           store&apos;s grace period (Settings → Stores &amp; Shifts), from the shift start. A store can be in only one late rate.
           &quot;All stores&quot; covers every store not ticked in another late rate, including stores added later.
           Stores with no late rate keep the usual formula: minutes late × (daily rate ÷ paid minutes of the shift), or hourly rate ÷ 60.
-          Undertime always uses that usual formula. A day&apos;s late and undertime never take more than that day&apos;s pay.
+          Undertime has its own box below. A day&apos;s late and undertime never take more than that day&apos;s pay.
           After a change, recompute any draft payroll; finalized payrolls never change.
         </p>
         {lateRates.length === 0 && <p className="muted">No late rates yet, so every store uses the usual formula. Add one below.</p>}
@@ -360,6 +435,52 @@ export default async function Rates({ searchParams }: { searchParams: Promise<{ 
             label="Stores for the new late rate" allNote="(stores not in another late rate)"
             taken={takenFor(null)} allTaken={allEntry ? "(another late rate has it)" : undefined} />
           <button type="submit">Add late rate</button>
+        </form>
+      </section>
+      <section className="card stack">
+        <h2>Undertime Rate Deduction</h2>
+        <p className="muted">
+          Set how much is deducted for undertime (leaving before the shift ends), per minute or per hour, and the stores it applies to.
+          Undertime has no grace period: every minute short counts. Per hour is counted by the minute, so a part of an hour is
+          deducted for the minutes only (e.g. ₱60 per hour and 20 minutes short = ₱20). A store can be in only one undertime rate.
+          &quot;All stores&quot; covers every store not ticked in another undertime rate, including stores added later.
+          Stores with no undertime rate keep the usual formula: minutes short × (daily rate ÷ paid minutes of the shift), or hourly rate ÷ 60.
+          A day&apos;s late and undertime never take more than that day&apos;s pay. After a change, recompute any draft payroll; finalized payrolls never change.
+        </p>
+        {utRates.length === 0 && <p className="muted">No undertime rates yet, so every store uses the usual formula. Add one below.</p>}
+        {utRates.map((r) => (
+          <div className="type-row row-form" key={r.id}>
+            <form action={saveUtRate} className="type-row">
+              <input type="hidden" name="id" value={r.id} />
+              {utUnitSelect(r.unit)}
+              <label className="mini">Amount (₱)<input name="amount" type="number" min="0.01" step="0.01" defaultValue={r.amount} required style={{ width: "7em" }} /></label>
+              <StorePicker key={`${r.id}-${r.unit}-${r.amount}-${r.all_stores}-${r.store_ids.join(",")}`} stores={pickerStores(r.store_ids)} selected={r.store_ids} allStores={r.all_stores}
+                label={`Stores for undertime rate ${peso(Number(r.amount))} ${UT_UNIT_LABEL[r.unit]}`} allNote="(stores not in another undertime rate)"
+                taken={utTakenFor(r.id)} allTaken={utAll && utAll.id !== r.id ? "(another undertime rate has it)" : undefined} />
+              <button type="submit" className="secondary">Save</button>
+            </form>
+            <span className="muted">
+              {peso(Number(r.amount))} {UT_UNIT_LABEL[r.unit]} · {r.all_stores
+                ? `All other stores (${plural(utCoveredByAll, "store")} now)`
+                : r.store_ids.map((sid) => storeName.get(sid) ?? "?").join(", ")}
+            </span>
+            <form action={deleteUtRate}>
+              <input type="hidden" name="id" value={r.id} />
+              <button type="submit" className="danger">Delete</button>
+            </form>
+          </div>
+        ))}
+        {utRates.length > 0 && noUtRate.length > 0 && (
+          <p className="muted small-note">No undertime rate (usual formula): {noUtRate.map((st) => st.name).join(", ")}.</p>
+        )}
+        <h3>New undertime rate</h3>
+        <form action={saveUtRate} className="inline row-form">
+          {utUnitSelect()}
+          <label className="mini">Amount (₱)<input name="amount" type="number" min="0.01" step="0.01" required placeholder="e.g. 2.00" style={{ width: "7em" }} /></label>
+          <StorePicker key={`new-ut-${utRates.length}-${sp.msg ?? sp.error ?? ""}`} stores={pickerStores([])} selected={[]} allStores={false}
+            label="Stores for the new undertime rate" allNote="(stores not in another undertime rate)"
+            taken={utTakenFor(null)} allTaken={utAll ? "(another undertime rate has it)" : undefined} />
+          <button type="submit">Add undertime rate</button>
         </form>
       </section>
     </>

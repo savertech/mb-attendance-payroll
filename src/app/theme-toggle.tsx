@@ -31,7 +31,7 @@ export function ThemeToggle() {
       }}
     >
       <span aria-hidden>{theme === "dark" ? "☀️" : "🌙"}</span>
-      {theme === null ? "Theme" : theme === "dark" ? "Light mode" : "Dark mode"}
+      <span className="theme-label">{theme === null ? "Theme" : theme === "dark" ? "Light mode" : "Dark mode"}</span>
     </button>
   );
 }

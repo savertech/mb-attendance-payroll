@@ -4,7 +4,8 @@ import { accessForPath, deniedRedirect, menusFor } from "@/lib/menu-access";
 import { SESSION_COOKIE } from "@/lib/session";
 
 // Everything except the login page, the store time clock (/kiosk, has its own device cookie) and the device
-// intakes (/api/punches, /iclock for ZKTeco ADMS) requires a signed-in, active account.
+// intakes (/api/punches, /iclock for ZKTeco ADMS) and the phone-app files (manifest, service worker, icons,
+// offline page) requires a signed-in, active account.
 export async function middleware(req: NextRequest) {
   const account = await getAccount(req.cookies.get(SESSION_COOKIE)?.value).catch(() => null);
   const path = req.nextUrl.pathname;
@@ -41,5 +42,5 @@ export async function middleware(req: NextRequest) {
 
 export const config = {
   runtime: "nodejs", // needs the database to check the account
-  matcher: ["/((?!login|kiosk|iclock|api/punches|_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!login|kiosk|iclock|api/punches|_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|offline.html|icons/).*)"],
 };

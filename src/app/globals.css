@@ -531,3 +531,26 @@ details.store-picker summary::-webkit-details-marker { display: none; }
 .stores-cell { min-width: 200px; }
 .stores-cell .supervisor-only { margin-top: 6px; }
 .store-chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 320px; }
+
+/* ---------- Phones: compact top bar (brand, clock, theme and sign-out on one row; menu scrolls sideways) ---------- */
+@media (max-width: 700px) {
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 12px; min-height: 0; }
+  .top .brand { font-size: 15px; }
+  .top .brand-mark { width: 28px; height: 28px; font-size: 11px; }
+  .top .live-clock { min-width: 0; margin-left: auto; align-items: flex-end; }
+  .top .live-clock-date { font-size: 11px; }
+  .top .live-clock-time { font-size: 16px; }
+  .top .theme-toggle { padding: 6px 8px; font-size: 12px; }
+  .top .logout > a { display: none; }
+  .top .logout button.secondary { padding: 6px 10px; font-size: 13px; }
+  .top nav { order: 10; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; margin: 0 -12px; padding: 0 12px 2px; }
+  .top nav::-webkit-scrollbar { display: none; }
+  .top nav a { flex: none; padding: 7px 11px; }
+}
+/* Very narrow phones: the theme button and the brand show just their icons. */
+@media (max-width: 420px) { .top .theme-toggle .theme-label, .top .brand-name { display: none; } }
+/* Installed app on iPhone/Android: keep clear of the notch and home bar. */
+@media (display-mode: standalone) {
+  .top { padding-top: max(8px, env(safe-area-inset-top)); padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+  main { padding-bottom: max(18px, env(safe-area-inset-bottom)); }
+}

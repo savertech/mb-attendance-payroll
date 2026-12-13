@@ -7,6 +7,7 @@ import { FlashNotice } from "../../flash-notice";
 import { DeleteRow } from "./delete-button";
 import { ensureStoreBoardOrder } from "@/lib/store-board-order";
 import { ensureShiftStores, loadShiftStores } from "@/lib/shift-stores";
+import { ensureShiftNightDiff } from "@/lib/shift-night-diff";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +60,13 @@ async function saveShift(fd: FormData) {
   const active = fd.get("active") !== "0";
   if (!name || !time.test(start) || !time.test(end) || brk === null) back("Shift needs a name, start and end time, and break minutes.", true);
   if (start === end) back("Start and end time can't be the same.", true);
+  // Night differential: off unless ticked. The ₱ per hour is kept even when unticked, so it comes back when ticked again.
+  const nightDiff = fd.get("night_diff") === "on";
+  const ndRaw = String(fd.get("night_diff_rate") ?? "").trim();
+  const ndRate = ndRaw === "" ? 0 : Number(ndRaw);
+  if (!Number.isFinite(ndRate) || ndRate < 0 || ndRate > 100000) back("Night differential amount must be a peso amount per hour (0 or more).", true);
+  if (nightDiff && !(ndRate > 0)) back("Night differential is ticked: enter the amount per hour (more than ₱0).", true);
+  await ensureShiftNightDiff();
   const picked = fd.getAll("store_ids").map(String).filter((v) => /^[0-9a-f-]{36}$/i.test(v));
   await ensureShiftStores();
   const storeIds = picked.length
@@ -67,9 +75,9 @@ async function saveShift(fd: FormData) {
   await sql.begin(async (tx) => {
     let shiftId = id;
     if (/^[0-9a-f-]{36}$/i.test(id)) {
-      await tx`update shifts set name = ${name}, start_time = ${start}, end_time = ${end}, break_minutes = ${brk}, active = ${active} where id = ${id}`;
+      await tx`update shifts set name = ${name}, start_time = ${start}, end_time = ${end}, break_minutes = ${brk}, active = ${active}, night_diff = ${nightDiff}, night_diff_rate = ${ndRate} where id = ${id}`;
     } else {
-      [{ id: shiftId }] = await tx<{ id: string }[]>`insert into shifts (name, start_time, end_time, break_minutes) values (${name}, ${start}, ${end}, ${brk}) returning id`;
+      [{ id: shiftId }] = await tx<{ id: string }[]>`insert into shifts (name, start_time, end_time, break_minutes, night_diff, night_diff_rate) values (${name}, ${start}, ${end}, ${brk}, ${nightDiff}, ${ndRate}) returning id`;
     }
     await tx`delete from shift_stores where shift_id = ${shiftId}`;
     if (storeIds.length) {
@@ -77,7 +85,8 @@ async function saveShift(fd: FormData) {
     }
   });
   revalidatePath("/schedule");
-  back(`Shift saved${storeIds.length ? ` for ${storeIds.length} store${storeIds.length === 1 ? "" : "s"}` : " for all stores"}. Changes apply to payroll computed from now on.`);
+  const nd = nightDiff ? ` Night differential ₱${ndRate.toFixed(2)}/hour.` : "";
+  back(`Shift saved${storeIds.length ? ` for ${storeIds.length} store${storeIds.length === 1 ? "" : "s"}` : " for all stores"}.${nd} Changes apply to payroll computed from now on: recompute draft payrolls.`);
 }
 
 async function saveAutoMatch(fd: FormData) {
@@ -100,8 +109,10 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const stores = await sql<{ id: string; code: string; name: string; area: string | null; grace_minutes: number; min_overtime_minutes: number; active: boolean; board_row: number | null; board_position: number | null; staff: number }[]>`
     select s.*, (select count(*)::int from employees e where e.store_id = s.id and e.active) as staff from stores s
     order by s.active desc, s.board_row nulls last, s.board_position nulls last, s.name`;
-  const shifts = await sql<{ id: string; name: string; start_time: string; end_time: string; break_minutes: number; active: boolean; staff: number }[]>`
+  await ensureShiftNightDiff();
+  const shifts = await sql<{ id: string; name: string; start_time: string; end_time: string; break_minutes: number; active: boolean; night_diff: boolean; night_diff_rate: string; staff: number }[]>`
     select sh.id, sh.name, to_char(sh.start_time, 'HH24:MI') as start_time, to_char(sh.end_time, 'HH24:MI') as end_time, sh.break_minutes, sh.active,
+           sh.night_diff, sh.night_diff_rate::text,
            (select count(*)::int from employees e where e.shift_id = sh.id and e.active) as staff
     from shifts sh order by sh.active desc, sh.start_time`;
   const shiftStores = await loadShiftStores();
@@ -156,6 +167,10 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       <label className="mini">End<input name="end_time" type="time" defaultValue={s?.end_time ?? "17:00"} required /></label>
       <label className="mini">Break (min)<input name="break_minutes" type="number" min={0} max={240} defaultValue={s?.break_minutes ?? 60} className="xs" /></label>
       {storePicker(s ? (shiftStores.get(s.id) ?? []) : [])}
+      <label className="mini nd-check" title="Pay night differential for hours worked on this shift between 10 PM and 6 AM">
+        <input type="checkbox" name="night_diff" defaultChecked={s?.night_diff ?? false} />Night differential
+      </label>
+      <label className="mini" title="Night differential amount in pesos per hour, prorated by the minute">₱/hour<input name="night_diff_rate" type="number" min={0} step="0.01" defaultValue={s && Number(s.night_diff_rate) > 0 ? Number(s.night_diff_rate).toFixed(2) : ""} placeholder="0.00" className="xs" /></label>
       {s && <select name="active" defaultValue={s.active ? "1" : "0"} aria-label="Status"><option value="1">In use</option><option value="0">Retired</option></select>}
       <button type="submit" className={s ? "secondary" : ""}>{s ? "Save" : "Add shift"}</button>
       {s && <span className="muted">{s.staff} staff</span>}
@@ -182,7 +197,9 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <h2>Shifts</h2>
         <p className="muted">An end time earlier than the start time means the shift ends the next day (night shift).
           Stores = where the shift is used: the Schedule page only offers a store the shifts ticked for it.
-          A shift with no stores ticked is used at all stores. Press Save after changing the ticks.</p>
+          A shift with no stores ticked is used at all stores. Press Save after changing the ticks.
+          Night differential is paid only on shifts with it ticked: the ₱/hour amount for each hour worked on that shift between
+          10 PM and 6 AM (counted by the minute; overtime excluded). Unticked shifts get no night differential.</p>
         {shifts.map((s) => shiftRow(s))}
         <h3>New shift</h3>
         {shiftRow()}

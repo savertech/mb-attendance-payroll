@@ -44,7 +44,7 @@ export function TimeRecordTable({ days, className }: { days: TimeRecordDay[]; cl
             </td>
             <td className="num">{r.punches.length}</td>
             <td>{r.firstPunch ? <PunchTime at={r.firstPunch} day={r.date} /> : <span className="muted">No time in</span>}</td>
-            <td>{r.lastPunch ? <PunchTime at={r.lastPunch} day={r.date} /> : <span className="muted">{r.firstPunch ? "Only one punch" : "—"}</span>}</td>
+            <td>{r.lastPunch ? <PunchTime at={r.lastPunch} day={r.date} /> : r.firstPunch ? <span className="one-punch">Only one punch</span> : <span className="muted">—</span>}</td>
             <td className="shift"><ShiftCell shift={r.shift} /></td>
           </tr>
         ))}

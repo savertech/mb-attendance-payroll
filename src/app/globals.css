@@ -92,7 +92,11 @@ form.inline, span.inline { display: inline-flex; flex-wrap: wrap; align-items: c
 .payslip .right { text-align: right; font-size: 13px; }
 .payslip .who { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 16px 0; }
 .payslip .who span { display: block; font-size: 12px; }
-.payslip .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
+.payslip .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 20px; align-items: start; }
+/* Earnings/Deductions: labels and notes wrap inside their own column; amounts stay on one line. */
+.payslip .cols > table { min-width: 0; table-layout: auto; }
+.payslip .cols td:first-child, .payslip .cols th:first-child { white-space: normal; overflow-wrap: anywhere; }
+.payslip .cols td.num, .payslip .cols th.num { white-space: nowrap; width: 1%; }
 .payslip tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
 .payslip .net { display: flex; justify-content: space-between; margin-top: 18px; padding: 14px; background: var(--chip); border-radius: 8px; font-size: 18px; }
 .payslip .sign { display: flex; gap: 40px; margin-top: 48px; }

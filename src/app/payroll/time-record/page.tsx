@@ -25,7 +25,7 @@ export default async function TimeRecord({ searchParams }: { searchParams: Promi
       <p className="muted">
         Every punch from the biometric devices (and the kiosk or staff entries), including the punches in the middle of a shift.
         Punches {REPEAT_PUNCH_MINUTES} minutes or less after the one before are treated as repeat taps and not shown.
-        Payroll uses only the first punch as time in and the last punch as time out.
+        Payroll uses only the first punch as time in and the last punch as time out. A shift that crosses midnight (for example 7 PM to 5 AM) is listed on the date it starts, the same day payroll pays it on.
       </p>
       <form className="toolbar no-print" key={qs()}>
         <label>From<input type="date" name="from" defaultValue={p.from} required /></label>

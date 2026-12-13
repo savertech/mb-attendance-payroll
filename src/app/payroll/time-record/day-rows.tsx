@@ -1,9 +1,17 @@
 import type { TimeRecordDay } from "@/lib/time-record";
 import { punchSourceLabel } from "@/lib/time-record";
+import { manilaDate } from "@/lib/attendance";
 import { fmtTime } from "../../format";
 
 export const fmtDay = (d: string) =>
   new Date(`${d}T00:00:00Z`).toLocaleDateString("en-PH", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const shortDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" });
+
+/** A punch's time; a punch on another calendar date than the work day (after midnight on an overnight shift) also shows its date. */
+function PunchTime({ at, day }: { at: Date; day: string }) {
+  const cal = manilaDate(at);
+  return <>{fmtTime(at)}{cal !== day && <span className="muted"> {shortDay(cal)}</span>}</>;
+}
 
 /** One employee's days: Date, Punches, Count, First punch, Last punch. Used inline and on the printable page. */
 export function TimeRecordTable({ days, className }: { days: TimeRecordDay[]; className?: string }) {
@@ -21,15 +29,15 @@ export function TimeRecordTable({ days, className }: { days: TimeRecordDay[]; cl
                 return (
                   <span key={i}>
                     {i > 0 && ", "}
-                    <span className="punch">{fmtTime(x.at)}{note && <span className="muted"> ({note})</span>}</span>
+                    <span className="punch"><PunchTime at={x.at} day={r.date} />{note && <span className="muted"> ({note})</span>}</span>
                   </span>
                 );
               })}
               {r.repeats > 0 && <div className="muted no-print">{r.repeats} repeat {r.repeats === 1 ? "tap" : "taps"} not shown</div>}
             </td>
             <td className="num">{r.punches.length}</td>
-            <td>{r.firstPunch ? fmtTime(r.firstPunch) : <span className="muted">No time in</span>}</td>
-            <td>{r.lastPunch ? fmtTime(r.lastPunch) : <span className="muted">{r.firstPunch ? "Only one punch" : "—"}</span>}</td>
+            <td>{r.firstPunch ? <PunchTime at={r.firstPunch} day={r.date} /> : <span className="muted">No time in</span>}</td>
+            <td>{r.lastPunch ? <PunchTime at={r.lastPunch} day={r.date} /> : <span className="muted">{r.firstPunch ? "Only one punch" : "—"}</span>}</td>
           </tr>
         ))}
       </tbody>

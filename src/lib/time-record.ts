@@ -1,8 +1,10 @@
-// Payroll → Time Record: punches per employee per Manila day, middle punches included, repeat taps left out.
+// Payroll → Time Record: punches per employee per work day, middle punches included, repeat taps left out.
+// A shift that crosses midnight is listed on the date it starts (work-day.ts), the same day payroll pays it on.
 import { sql } from "./db";
 import { ensurePunchStore } from "./punch-store-column";
-import { dropRepeatPunches, manilaDate, manilaTime, pickInOut } from "./attendance";
+import { dropRepeatPunches, manilaTime, pickInOut } from "./attendance";
 import { ensurePunchDirection, isPunchDirection, marksFrom, type PunchDirection } from "./punch-direction";
+import { addDays, loadShiftOn, workDateOf } from "./work-day";
 
 export const TIME_RECORD_MAX_DAYS = 62;
 const PUNCH_SOURCE: Record<string, string> = { kiosk: "kiosk", manual: "added by staff" };
@@ -25,7 +27,11 @@ type PunchRow = {
   punched_at: Date; source: string; method: string | null; device_store: string | null; direction: string | null;
 };
 
-/** Employees with punches between from and to (Manila dates, inclusive), sorted by store then name; days oldest first. */
+/**
+ * Employees with punches on work days from to to (Manila dates, inclusive), sorted by store then name; days oldest first.
+ * The early-morning time out of an overnight shift that started on `to` is included; one of a shift that started the
+ * day before `from` is not.
+ */
 export async function loadTimeRecord(opts: { from: string; to: string; storeId?: string; employeeId?: string }): Promise<TimeRecordEmployee[]> {
   await Promise.all([ensurePunchStore(), ensurePunchDirection()]);
   const rows = await sql<PunchRow[]>`
@@ -34,17 +40,27 @@ export async function loadTimeRecord(opts: { from: string; to: string; storeId?:
     from punches p
     join employees e on e.id = p.employee_id join stores s on s.id = e.store_id
     left join devices d on d.id = p.device_id left join stores ds on ds.id = coalesce(p.store_id, d.store_id)
-    where p.punched_at >= ${manilaTime(opts.from, "00:00")} and p.punched_at < ${manilaTime(opts.to, "00:00", 1)}
+    where p.punched_at >= ${manilaTime(opts.from, "00:00", -1)} and p.punched_at < ${manilaTime(opts.to, "00:00", 2)}
       ${opts.storeId ? sql`and e.store_id = ${opts.storeId}::uuid` : sql``}
       ${opts.employeeId ? sql`and p.employee_id = ${opts.employeeId}::uuid` : sql``}
     order by p.punched_at`;
 
+  const rowsBy = new Map<string, PunchRow[]>();
+  for (const r of rows) (rowsBy.get(r.employee_id) ?? rowsBy.set(r.employee_id, []).get(r.employee_id)!).push(r);
+  const shiftOnFor = await loadShiftOn(
+    [...rowsBy.keys()], addDays(opts.from, -2), addDays(opts.to, 2),
+    (id) => (rowsBy.get(id) ?? []).map((r) => new Date(r.punched_at)), (id) => marksFrom(rowsBy.get(id) ?? []),
+  );
+
   const emps = new Map<string, TimeRecordEmployee & { byDay: Map<string, PunchRow[]> }>();
+  const shiftOnBy = new Map<string, ReturnType<typeof shiftOnFor>>();
   for (const r of rows) {
+    const shiftOn = shiftOnBy.get(r.employee_id) ?? shiftOnBy.set(r.employee_id, shiftOnFor(r.employee_id)).get(r.employee_id)!;
+    const d = workDateOf(new Date(r.punched_at), shiftOn);
+    if (d < opts.from || d > opts.to) continue;
     const e = emps.get(r.employee_id) ?? emps.set(r.employee_id, {
       id: r.employee_id, name: r.name, employeeNo: r.employee_no, store: r.store, active: r.active, hiredOn: r.hired_on, days: [], byDay: new Map(),
     }).get(r.employee_id)!;
-    const d = manilaDate(new Date(r.punched_at));
     (e.byDay.get(d) ?? e.byDay.set(d, []).get(d)!).push(r);
   }
   return [...emps.values()].map(({ byDay, ...e }) => ({

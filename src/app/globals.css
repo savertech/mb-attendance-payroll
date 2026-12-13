@@ -440,6 +440,16 @@ button.link-btn { background: none; border: 0; padding: 0; margin-top: 2px; colo
 /* Time Record: the punches list wraps so the table fits the card (and the printed page) */
 td.punches { white-space: normal; min-width: 180px; }
 td.punches .punch { white-space: nowrap; }
+/* Shift column: the name may wrap onto its own line, the times stay together */
+td.shift { white-space: normal; min-width: 110px; }
+td.shift .shift-name { font-weight: 600; }
+td.shift .shift-time { white-space: nowrap; }
+/* Phones: the printable time record scrolls sideways inside its card instead of spilling out; shift times may wrap */
+@media screen and (max-width: 700px) {
+  .payslip .time-record { overflow-x: auto; }
+  td.punches { min-width: 140px; }
+  td.shift .shift-time { white-space: normal; }
+}
 
 /* ---------- Live date and time, upper right of the top bar ---------- */
 :root { --clock: #e8590c; }

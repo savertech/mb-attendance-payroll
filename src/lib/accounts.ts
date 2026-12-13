@@ -3,6 +3,11 @@ import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { sql } from "./db";
 import { ensureSupervisorAllStores } from "./supervisor-stores";
 import { safeEqual, SESSION_COOKIE, verifySession } from "./session";
+import { forgetShortCached, shortCached } from "./short-cache";
+
+/** How long a page may reuse an account lookup. Saves on this PC clear it at once. */
+const ACCOUNT_CACHE_MS = 5_000;
+const forgetAccounts = () => { forgetShortCached("account:"); forgetShortCached("menus:"); };
 
 export type Role = "admin" | "user" | "supervisor";
 export const parseRole = (v: unknown): Role => (v === "admin" || v === "supervisor" ? v : "user");
@@ -50,9 +55,10 @@ const toAccount = (r: { id: string; username: string; display_name: string; role
 export async function getAccount(cookieValue: string | undefined): Promise<Account | null> {
   const claims = await verifySession(cookieValue).catch(() => null);
   if (!claims || !/^[0-9a-f-]{36}$/i.test(claims.accountId)) return null;
-  const [r] = await sql<Parameters<typeof toAccount>[0][]>`
+  const accountId = claims.accountId;
+  const [r] = await shortCached(`account:${accountId}`, ACCOUNT_CACHE_MS, () => sql<Parameters<typeof toAccount>[0][]>`
     select id, username, display_name, role, must_change_password, session_version
-    from accounts where id = ${claims.accountId} and active`;
+    from accounts where id = ${accountId} and active`);
   return r && r.session_version === claims.version ? toAccount(r) : null;
 }
 
@@ -114,6 +120,7 @@ export async function changePassword(accountId: string, current: string, next: s
   const [u] = await sql<{ session_version: number }[]>`
     update accounts set password_hash = ${hashPassword(next)}, must_change_password = false, session_version = session_version + 1
     where id = ${accountId} returning session_version`;
+  forgetAccounts();
   return { ok: true, version: u.session_version };
 }
 
@@ -145,6 +152,7 @@ export async function resetPassword(accountId: string, password: string) {
   if (problem) throw new Error(problem);
   await sql`update accounts set password_hash = ${hashPassword(password)}, must_change_password = true,
     failed_logins = 0, locked_until = null, session_version = session_version + 1 where id = ${accountId}`;
+  forgetAccounts();
 }
 
 export async function setActive(actor: Account, accountId: string, active: boolean) {
@@ -156,6 +164,7 @@ export async function setActive(actor: Account, accountId: string, active: boole
     if (t?.role === "admin" && n === 0) throw new Error("Keep at least one active admin.");
   }
   await sql`update accounts set active = ${active}, session_version = session_version + ${active ? 0 : 1} where id = ${accountId}`;
+  forgetAccounts();
 }
 
 export async function setRole(actor: Account, accountId: string, role: Role, storeIds: string[] = [], allStoresPicked = false) {
@@ -172,7 +181,7 @@ export async function setRole(actor: Account, accountId: string, role: Role, sto
     if (role === "supervisor" && !allStores && storeIds.length) {
       await tx`insert into account_stores ${tx(storeIds.map((store_id) => ({ account_id: accountId, store_id })))}`;
     }
-  });
+  });  forgetAccounts();
 }
 
 /** Stores this account may schedule: null means all stores. */

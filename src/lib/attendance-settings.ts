@@ -29,8 +29,9 @@ export async function saveAutoMatchShift(on: boolean, accountId: string) {
 
 /** Shifts that can be matched to (in use), or [] when the option is off. */
 export async function autoMatchCandidates(): Promise<Shift[]> {
-  if (!(await loadAutoMatchShift())) return [];
-  return loadActiveShifts();
+  // Both at once (one round trip to the database instead of two); the shifts are dropped when the option is off.
+  const [on, shifts] = await Promise.all([loadAutoMatchShift(), loadActiveShifts()]);
+  return on ? shifts : [];
 }
 
 /** All shifts in use, for matching punches to a shift. */

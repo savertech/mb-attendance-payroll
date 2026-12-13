@@ -4,6 +4,7 @@
 import { sql } from "./db";
 import type { Account, Role } from "./accounts";
 import { ensurePermissions, type Override } from "./permissions";
+import { forgetShortCached, shortCached } from "./short-cache";
 
 export const MENUS = [
   { key: "dashboard", label: "Dashboard", href: "/", also: ["/stores"] }, // store pages open from the dashboard cards
@@ -70,8 +71,9 @@ export function accessForPath(path: string): AccessKey | null {
 
 export async function loadMenuOverrides(accountId: string): Promise<Partial<Record<string, Override>>> {
   await ensurePermissions();
-  const rows = await sql<{ permission: string; allowed: boolean }[]>`
-    select permission, allowed from account_permissions where account_id = ${accountId} and permission like 'menu:%'`;
+  // Middleware, layout and page all ask for the same account's menus on every page view.
+  const rows = await shortCached(`menus:${accountId}`, 5_000, () => sql<{ permission: string; allowed: boolean }[]>`
+    select permission, allowed from account_permissions where account_id = ${accountId} and permission like 'menu:%'`);
   const out: Partial<Record<string, Override>> = {};
   for (const r of rows) {
     const k = r.permission.slice(5);
@@ -136,7 +138,7 @@ export async function saveMenuOverrides(accountId: string, values: Partial<Recor
         values (${accountId}, ${DB_KEY(key)}, ${v === "allow"}, now(), ${by})
         on conflict (account_id, permission) do update set allowed = excluded.allowed, updated_at = now(), updated_by = excluded.updated_by`;
     }
-  });
+  });  forgetShortCached("menus:");
 }
 
 /**

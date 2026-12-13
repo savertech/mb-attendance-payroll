@@ -2,6 +2,7 @@
 // To add a permission, add one line to PERMISSIONS and check it with can(account, "<key>") in the server action.
 import { sql } from "./db";
 import type { Account, Role } from "./accounts";
+import { forgetShortCached } from "./short-cache";
 
 export const PERMISSIONS = [
   { key: "ca.delete", label: "Delete CA", hint: "Delete a cash advance on Payroll → Cash advances.", defaultRoles: ["admin"] },
@@ -87,5 +88,5 @@ export async function saveOverrides(accountId: string, values: Partial<Record<Pe
         values (${accountId}, ${p.key}, ${v === "allow"}, now(), ${by})
         on conflict (account_id, permission) do update set allowed = excluded.allowed, updated_at = now(), updated_by = excluded.updated_by`;
     }
-  });
+  });  forgetShortCached("menus:");
 }

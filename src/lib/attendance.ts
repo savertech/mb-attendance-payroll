@@ -8,6 +8,8 @@ export interface Shift {
   end: string; // "HH:MM" local; if <= start the shift ends the next day
   breakMinutes: number; // unpaid break inside the shift
   name?: string; // display name, e.g. "Opening"
+  /** ₱ per night hour (10 PM-6 AM) when the shift has Night differential ticked (Settings → Stores & Shifts). None = no night differential. */
+  nightDiffPerHour?: number | null;
 }
 
 export interface AttendanceRules {

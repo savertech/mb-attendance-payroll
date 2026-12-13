@@ -12,6 +12,8 @@ export interface PayDay {
   restDay: boolean;
   /** Holiday pay entered and approved for this day (Payroll → Holiday pay). */
   holidayPay?: number;
+  /** ₱ per night hour from the day's shift when it has Night differential ticked. None = no night differential that day. */
+  nightDiffPerHour?: number | null;
 }
 
 /** One day's share of gross pay, shown on the payslip's time record. Rounded to centavos for display. */
@@ -49,6 +51,12 @@ export interface OvertimeRate { unit: OvertimeUnit; amount: number }
 export function overtimePayFor(minutes: number, rate: OvertimeRate | null | undefined): number {
   if (!rate || !(minutes > 0)) return 0;
   return r2(Math.floor(minutes / (rate.unit === "hour" ? 60 : 30)) * rate.amount);
+}
+
+/** Night differential for one day: ₱ per hour x night minutes / 60. No rate (shift not ticked) = 0. */
+export function nightDiffFor(nightMinutes: number, perHour: number | null | undefined): number {
+  if (!perHour || !(perHour > 0) || !(nightMinutes > 0)) return 0;
+  return (nightMinutes / 60) * perHour;
 }
 
 export interface CashAdvance {
@@ -142,7 +150,8 @@ export function computePayroll(
       });
     }
   };
-  for (const { result: d, dayType, restDay, holidayPay: dayHoliday = 0 } of days) {
+  for (const day of days) {
+    const { result: d, dayType, restDay, holidayPay: dayHoliday = 0 } = day;
     if (d.status === "incomplete") {
       warnings.push(`${d.date}: only one punch recorded (${d.timeIn ? "no time out" : "no time in"}); not paid until corrected`);
       holiday += dayHoliday;
@@ -183,7 +192,9 @@ export function computePayroll(
       premium: d.regularMinutes * perMin * (m - 1),
       holiday: dayHoliday,
       overtime: overtimePayFor(d.overtimeApprovedMinutes, emp.overtimeRate),
-      nightDiff: d.nightDiffMinutes * perMin * m * 0.1, // regular hours only; overtime is paid at the flat overtime rate
+      // Night differential only on shifts that have it ticked: the shift's ₱ per hour x night minutes worked (10 PM-6 AM),
+      // prorated by the minute. Regular hours only; overtime is paid at the flat overtime rate (owner's rule, Dec 13 2026).
+      nightDiff: nightDiffFor(d.nightDiffMinutes, day.nightDiffPerHour),
     };
     basic += x.basic; lateUt += x.lateUt; premium += x.premium; holiday += x.holiday; ot += x.overtime; nd += x.nightDiff;
     addDay(d.date, x);

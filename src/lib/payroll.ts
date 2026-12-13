@@ -25,6 +25,8 @@ export interface DayPay {
   holiday: number;
   overtime: number;
   nightDiff: number;
+  /** Whole night hours paid that day (night differential). */
+  nightDiffHours?: number;
   gross: number;
 }
 
@@ -53,10 +55,18 @@ export function overtimePayFor(minutes: number, rate: OvertimeRate | null | unde
   return r2(Math.floor(minutes / (rate.unit === "hour" ? 60 : 30)) * rate.amount);
 }
 
-/** Night differential for one day: ₱ per hour x night minutes / 60. No rate (shift not ticked) = 0. */
-export function nightDiffFor(nightMinutes: number, perHour: number | null | undefined): number {
+/**
+ * Night differential hours for one day: whole hours only (owner's rule, Dec 13 2026). Under 60 night minutes = 0,
+ * 90 minutes = 1 hour, 150 minutes = 2 hours. No rate (shift not ticked) = 0.
+ */
+export function nightDiffHoursFor(nightMinutes: number, perHour: number | null | undefined): number {
   if (!perHour || !(perHour > 0) || !(nightMinutes > 0)) return 0;
-  return (nightMinutes / 60) * perHour;
+  return Math.floor(nightMinutes / 60);
+}
+
+/** Night differential for one day: whole night hours x the shift's ₱ per hour. */
+export function nightDiffFor(nightMinutes: number, perHour: number | null | undefined): number {
+  return nightDiffHoursFor(nightMinutes, perHour) * (perHour ?? 0);
 }
 
 export interface CashAdvance {
@@ -100,6 +110,8 @@ export interface PayrollResult {
   holidayPay: number; // unworked regular holidays
   overtimePay: number;
   nightDiffPay: number;
+  /** Whole night hours paid in the cutoff. */
+  nightDiffHours: number;
   grossPay: number;
   sss: Contribution;
   philhealth: Contribution;
@@ -141,12 +153,13 @@ export function computePayroll(
   let basic = 0, lateUt = 0, premium = 0, holiday = 0, ot = 0, nd = 0;
 
   const dayPays: DayPay[] = [];
+  let ndHours = 0;
   const addDay = (date: string, x: Omit<DayPay, "date" | "gross">) => {
     const gross = x.basic - x.lateUt + x.premium + x.holiday + x.overtime + x.nightDiff;
     if (x.basic || x.holiday || x.overtime) {
       dayPays.push({
         date, basic: r2(x.basic), lateUt: r2(x.lateUt), premium: r2(x.premium), holiday: r2(x.holiday),
-        overtime: r2(x.overtime), nightDiff: r2(x.nightDiff), gross: r2(gross),
+        overtime: r2(x.overtime), nightDiff: r2(x.nightDiff), ...(x.nightDiffHours ? { nightDiffHours: x.nightDiffHours } : {}), gross: r2(gross),
       });
     }
   };
@@ -192,11 +205,12 @@ export function computePayroll(
       premium: d.regularMinutes * perMin * (m - 1),
       holiday: dayHoliday,
       overtime: overtimePayFor(d.overtimeApprovedMinutes, emp.overtimeRate),
-      // Night differential only on shifts that have it ticked: the shift's ₱ per hour x night minutes worked (10 PM-6 AM),
-      // prorated by the minute. Regular hours only; overtime is paid at the flat overtime rate (owner's rule, Dec 13 2026).
+      // Night differential only on shifts that have it ticked: the shift's ₱ per hour x WHOLE night hours worked (10 PM-6 AM),
+      // under 60 minutes pays nothing. Regular hours only; overtime is paid at the flat overtime rate (owner's rule, Dec 13 2026).
       nightDiff: nightDiffFor(d.nightDiffMinutes, day.nightDiffPerHour),
+      nightDiffHours: nightDiffHoursFor(d.nightDiffMinutes, day.nightDiffPerHour),
     };
-    basic += x.basic; lateUt += x.lateUt; premium += x.premium; holiday += x.holiday; ot += x.overtime; nd += x.nightDiff;
+    basic += x.basic; lateUt += x.lateUt; premium += x.premium; holiday += x.holiday; ot += x.overtime; nd += x.nightDiff; ndHours += x.nightDiffHours;
     addDay(d.date, x);
   }
 
@@ -243,6 +257,7 @@ export function computePayroll(
     holidayPay: holiday,
     overtimePay: ot,
     nightDiffPay: nd,
+    nightDiffHours: ndHours,
     grossPay: gross,
     sss: s,
     philhealth: p,

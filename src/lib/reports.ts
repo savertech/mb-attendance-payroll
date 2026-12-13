@@ -1,6 +1,7 @@
 // Report data computed on the fly from punches and the schedule (no payroll run needed).
 import { sql } from "./db";
 import { computeDay, matchShift, type Shift } from "./attendance";
+import { ensurePunchDirection, marksFrom } from "./punch-direction";
 import { autoMatchCandidates } from "./attendance-settings";
 import { datesBetween, dayOfWeek } from "./periods";
 
@@ -50,9 +51,10 @@ export async function undertimeOvertime(from: string, to: string, storeId?: stri
   if (ids.length === 0) return [];
   const fromTs = new Date(new Date(`${from}T00:00:00+08:00`).getTime() - 12 * 3600_000);
   const toTs = new Date(new Date(`${to}T23:59:59+08:00`).getTime() + 36 * 3600_000);
+  await ensurePunchDirection();
   const [punches, overrides, ot, autoShifts] = await Promise.all([
-    sql<{ employee_id: string; punched_at: Date }[]>`
-      select employee_id, punched_at from punches where employee_id = any(${ids}::uuid[]) and punched_at between ${fromTs} and ${toTs}`,
+    sql<{ employee_id: string; punched_at: Date; direction: string | null }[]>`
+      select employee_id, punched_at, direction from punches where employee_id = any(${ids}::uuid[]) and punched_at between ${fromTs} and ${toTs}`,
     sql<{ employee_id: string; work_date: string; shift_name: string | null; start_time: string | null; end_time: string | null; break_minutes: number | null }[]>`
       select o.employee_id, o.work_date::text, s.name as shift_name, s.start_time::text, s.end_time::text, s.break_minutes
       from schedule_overrides o left join shifts s on s.id = o.shift_id
@@ -64,7 +66,9 @@ export async function undertimeOvertime(from: string, to: string, storeId?: stri
   ]);
 
   return emps.map((e) => {
-    const mine = punches.filter((p) => p.employee_id === e.id).map((p) => new Date(p.punched_at));
+    const mineRows = punches.filter((p) => p.employee_id === e.id);
+    const mine = mineRows.map((p) => new Date(p.punched_at));
+    const marks = marksFrom(mineRows);
     const row: UtOtRow = {
       employeeId: e.id, employeeNo: e.employee_no, name: e.name, store: e.store, daysWorked: 0, lateMinutes: 0,
       undertimeMinutes: 0, otMinutes: 0, otApprovedMinutes: 0, otPendingMinutes: 0, otRejectedMinutes: 0, days: [],
@@ -75,9 +79,9 @@ export async function undertimeOvertime(from: string, to: string, storeId?: stri
       const src = ov && ov.start_time ? ov : e;
       if (!src.start_time || !src.end_time) continue;
       const scheduled: Shift = { start: hhmm(src.start_time), end: hhmm(src.end_time), breakMinutes: src.break_minutes ?? 60, name: (ov?.shift_name ?? e.shift_name) ?? undefined };
-      const m = !off && autoShifts.length ? matchShift(date, scheduled, autoShifts, mine) : { shift: scheduled, switched: false };
+      const m = !off && autoShifts.length ? matchShift(date, scheduled, autoShifts, mine, marks) : { shift: scheduled, switched: false };
       const shift = m.shift;
-      const d = computeDay(date, shift, mine, { graceMinutes: e.grace_minutes, minOvertimeMinutes: e.min_overtime_minutes }, Infinity);
+      const d = computeDay(date, shift, mine, { graceMinutes: e.grace_minutes, minOvertimeMinutes: e.min_overtime_minutes }, Infinity, marks);
       if (d.status !== "present") continue;
       row.daysWorked++;
       // A worked day off is measured against the usual shift, like payroll: late, undertime and overtime all apply.

@@ -1,5 +1,5 @@
 // Live "who is on duty" status for the dashboard. Pure logic; data comes from src/lib/queries.ts.
-import { dropRepeatPunches, manilaDate, matchShift, punchesForShift, shiftBounds, type Shift } from "./attendance";
+import { dropRepeatPunches, manilaDate, matchShift, pickInOut, punchesForShift, shiftBounds, type PunchMarks, type Shift } from "./attendance";
 
 export type LiveStatus = "on_duty" | "clocked_out" | "late_not_in" | "absent" | "scheduled" | "day_off";
 
@@ -12,6 +12,8 @@ export interface BoardEmployee {
   /** Roster entries by date: a shift, or null for a scheduled day off. Overrides the defaults. */
   schedule?: Record<string, Shift | null>;
   punches: Date[];
+  /** Staff entries marked time in / time out (Manual Time Entry), by punch time in ms. */
+  marks?: PunchMarks;
   /** Shifts to match punches against when "Switch to the matching shift" is on (empty = off). */
   autoShifts?: Shift[];
 }
@@ -32,6 +34,14 @@ export interface BoardRow {
 }
 
 const MIN = 60_000;
+
+/** Time in / out and whether still at work from sorted punches. A marked time out ends the day; otherwise odd = on duty. */
+function dutyFrom(ps: Date[], marks?: PunchMarks) {
+  const { timeIn, timeOut } = pickInOut(ps, marks);
+  const mark = (p: Date | null) => (p ? marks?.get(p.getTime()) : undefined);
+  const onDuty = mark(timeOut) === "out" ? false : mark(ps[ps.length - 1]) === "in" ? true : ps.length % 2 === 1;
+  return { timeIn, timeOut: onDuty ? null : timeOut, onDuty };
+}
 
 function addDays(date: string, n: number): string {
   const d = new Date(`${date}T00:00:00Z`);
@@ -57,7 +67,7 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
   const ys = shiftOn(e, y);
   if (ys && ys.end <= ys.start) {
     const yb = shiftBounds(y, ys);
-    if (now.getTime() <= yb.end.getTime() + 8 * 60 * MIN && punchesForShift(y, ys, e.punches).length > 0) {
+    if (now.getTime() <= yb.end.getTime() + 8 * 60 * MIN && punchesForShift(y, ys, e.punches, e.marks).length > 0) {
       date = y;
       shift = ys;
     }
@@ -65,26 +75,26 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
   if (!shift) {
     const offLabel = e.shift || e.schedule?.[date] === null ? "Day off" : "No shift";
     // Someone with no shift (or on a day off) who clocked in today is still at work: count them.
-    const ps = dropRepeatPunches(e.punches.filter((p) => p <= now && manilaDate(p) === today));
+    const ps = dropRepeatPunches(e.punches.filter((p) => p <= now && manilaDate(p) === today), undefined, e.marks);
     if (ps.length === 0) return { ...base, shiftName: null, status: "day_off", businessDate: date, shiftLabel: offLabel };
-    const onDuty = ps.length % 2 === 1;
-    return { ...base, shiftName: null, status: onDuty ? "on_duty" : "clocked_out", businessDate: today, shiftLabel: offLabel, timeIn: ps[0], timeOut: onDuty ? null : ps[ps.length - 1] };
+    const { timeIn, timeOut, onDuty } = dutyFrom(ps, e.marks);
+    return { ...base, shiftName: null, status: onDuty ? "on_duty" : "clocked_out", businessDate: today, shiftLabel: offLabel, timeIn, timeOut };
   }
-  if (e.autoShifts?.length) shift = matchShift(date, shift, e.autoShifts, e.punches.filter((p) => p <= now)).shift;
+  if (e.autoShifts?.length) shift = matchShift(date, shift, e.autoShifts, e.punches.filter((p) => p <= now), e.marks).shift;
   const label = `${shift.start}–${shift.end}`;
   const shiftName = shift.name ?? null;
 
   const { start, end } = shiftBounds(date, shift);
-  const ps = punchesForShift(date, shift, e.punches.filter((p) => p <= now)).sort((a, b) => a.getTime() - b.getTime());
+  const ps = punchesForShift(date, shift, e.punches.filter((p) => p <= now), e.marks).sort((a, b) => a.getTime() - b.getTime());
   if (ps.length === 0) {
     const late = Math.floor((now.getTime() - start.getTime()) / MIN);
     if (now > end) return { ...base, shiftName, status: "absent", businessDate: date, shiftLabel: label };
     return { ...base, shiftName, status: late > graceMinutes ? "late_not_in" : "scheduled", businessDate: date, shiftLabel: label };
   }
-  const timeIn = ps[0];
-  const lateRaw = Math.max(0, Math.floor((timeIn.getTime() - start.getTime()) / MIN));
+  // in, (break out, break in,) ... out; a marked time in / time out wins over the order.
+  const { timeIn, timeOut, onDuty } = dutyFrom(ps, e.marks);
+  const lateRaw = timeIn ? Math.max(0, Math.floor((timeIn.getTime() - start.getTime()) / MIN)) : 0;
   const lateMinutes = lateRaw > graceMinutes ? lateRaw : 0;
-  const onDuty = ps.length % 2 === 1; // in, (break out, break in,) ... out
   return {
     ...base,
     status: onDuty ? "on_duty" : "clocked_out",
@@ -92,7 +102,7 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
     shiftLabel: label,
     shiftName,
     timeIn,
-    timeOut: onDuty ? null : ps[ps.length - 1],
+    timeOut,
     lateMinutes,
   };
 }

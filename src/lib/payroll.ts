@@ -140,7 +140,7 @@ export function computePayroll(
   };
   for (const { result: d, dayType, restDay, holidayPay: dayHoliday = 0 } of days) {
     if (d.status === "incomplete") {
-      warnings.push(`${d.date}: only one punch recorded; not paid until corrected`);
+      warnings.push(`${d.date}: only one punch recorded (${d.timeIn ? "no time out" : "no time in"}); not paid until corrected`);
       holiday += dayHoliday;
       addDay(d.date, { basic: 0, lateUt: 0, premium: 0, holiday: dayHoliday, overtime: 0, nightDiff: 0 });
       continue;

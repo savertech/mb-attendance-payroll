@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { adminPunch } from "@/lib/manual-punch";
+import { DIRECTION_LABEL, ensurePunchDirection, isPunchDirection } from "@/lib/punch-direction";
 import { currentAccount, scheduleStores } from "@/lib/accounts";
 import { fmtTime } from "../../format";
 import { looksLikeProblem } from "@/lib/notice";
@@ -30,13 +31,17 @@ async function addPunch(formData: FormData) {
   const employeeId = String(formData.get("employee_id") ?? "");
   const at = new Date(`${String(formData.get("at"))}:00+08:00`);
   const reason = String(formData.get("reason") ?? "").trim();
+  const direction = String(formData.get("direction") ?? "");
   if (!isId(employeeId)) redirect(back(view, "Choose an employee"));
+  if (!isPunchDirection(direction)) redirect(back(view, "Choose whether the entry is a time in or a time out"));
   if (isNaN(at.getTime()) || !reason) redirect(back(view, "Enter a time and a reason"));
   if (at.getTime() > Date.now() + 5 * 60_000) redirect(back(view, "Time cannot be in the future"));
   const [emp] = await sql<{ store_id: string | null }[]>`select store_id::text from employees where id = ${employeeId}`;
   if (!emp || !stores.some((s) => s.id === emp.store_id)) redirect(back(view, "You cannot add time for this employee"));
-  await adminPunch(employeeId, at, reason, user.username);
+  await adminPunch(employeeId, at, reason, user.username, direction);
   revalidatePath(`/stores/${emp.store_id}`);
+  revalidatePath(PAGE); // a second save redirects to the same address; refresh the recent entries list
+
   redirect(back(view, "Time entry saved"));
 }
 
@@ -51,8 +56,9 @@ export default async function ManualTimeEntry({ searchParams }: { searchParams: 
   const emps = storeIds.length === 0 ? [] : await sql<{ id: string; employee_no: string; name: string; store_id: string }[]>`
     select id, employee_no, first_name || ' ' || last_name as name, store_id::text
     from employees where store_id in ${sql(storeIds)} and active order by last_name, first_name`;
-  const recent = storeIds.length === 0 ? [] : await sql<{ name: string; employee_no: string; store_id: string; punched_at: Date; source: string; note: string | null }[]>`
-    select e.first_name || ' ' || e.last_name as name, e.employee_no, e.store_id::text, p.punched_at, p.source, p.note
+  await ensurePunchDirection();
+  const recent = storeIds.length === 0 ? [] : await sql<{ name: string; employee_no: string; store_id: string; punched_at: Date; source: string; note: string | null; direction: string | null }[]>`
+    select e.first_name || ' ' || e.last_name as name, e.employee_no, e.store_id::text, p.punched_at, p.source, p.note, p.direction
     from punches p join employees e on e.id = p.employee_id
     where e.store_id in ${sql(storeIds)} and p.source in ('kiosk','manual') and p.punched_at > now() - interval '3 days'
     order by p.punched_at desc limit 100`;
@@ -76,7 +82,7 @@ export default async function ManualTimeEntry({ searchParams }: { searchParams: 
 
       <section className="card stack">
         <h2>Add a time entry</h2>
-        <p className="muted">For a forgotten clock-in or clock-out. Each entry records who added it and why.</p>
+        <p className="muted">For a forgotten clock-in or clock-out. Each entry records who added it and why. A time in counts as the day&apos;s first punch and a time out as its last punch on the time record and payslip.</p>
         <form action={addPunch} className="toolbar">
           <input type="hidden" name="view" value={store} />
           <label>Employee
@@ -90,6 +96,13 @@ export default async function ManualTimeEntry({ searchParams }: { searchParams: 
                 ))}
             </select>
           </label>
+          <label>Entry type
+            <select name="direction" required defaultValue="">
+              <option value="" disabled>Choose…</option>
+              <option value="in">{DIRECTION_LABEL.in}</option>
+              <option value="out">{DIRECTION_LABEL.out}</option>
+            </select>
+          </label>
           <label>Date and time<input type="datetime-local" name="at" defaultValue={nowLocal} required /></label>
           <label>Reason<input name="reason" placeholder="e.g. Forgot to clock out" required /></label>
           <button type="submit">Save entry</button>
@@ -101,14 +114,15 @@ export default async function ManualTimeEntry({ searchParams }: { searchParams: 
       <h2>Recent kiosk and manual entries</h2>
       <div className="table-wrap">
         <table className="freeze-first">
-          <thead><tr><th>Employee</th><th>Store</th><th>Time</th><th>Source</th><th>Note</th></tr></thead>
+          <thead><tr><th>Employee</th><th>Store</th><th>Time</th><th>Type</th><th>Source</th><th>Note</th></tr></thead>
           <tbody>
-            {recent.length === 0 && <tr><td colSpan={5} className="muted">None in the last 3 days.</td></tr>}
+            {recent.length === 0 && <tr><td colSpan={6} className="muted">None in the last 3 days.</td></tr>}
             {recent.map((r, i) => (
               <tr key={i}>
                 <td>{r.name} <span className="muted">{r.employee_no}</span></td>
                 <td>{storeName.get(r.store_id) ?? "—"}</td>
                 <td>{new Date(r.punched_at).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "Asia/Manila" })} {fmtTime(new Date(r.punched_at))}</td>
+                <td>{isPunchDirection(r.direction) ? (r.direction === "in" ? "Time in" : "Time out") : <span className="muted">—</span>}</td>
                 <td>{r.source === "kiosk" ? "Time clock" : "Admin entry"}</td>
                 <td>{r.note ?? "—"}</td>
               </tr>

@@ -17,7 +17,7 @@ export function TimeRecordTable({ days, className }: { days: TimeRecordDay[]; cl
             <td>{fmtDay(r.date)}</td>
             <td className="punches">
               {r.punches.map((x, i) => {
-                const note = [punchSourceLabel(x.source, x.method), x.place && `at ${x.place}`].filter(Boolean).join(", ");
+                const note = [punchSourceLabel(x.source, x.method), x.direction && (x.direction === "in" ? "time in" : "time out"), x.place && `at ${x.place}`].filter(Boolean).join(", ");
                 return (
                   <span key={i}>
                     {i > 0 && ", "}
@@ -28,8 +28,8 @@ export function TimeRecordTable({ days, className }: { days: TimeRecordDay[]; cl
               {r.repeats > 0 && <div className="muted no-print">{r.repeats} repeat {r.repeats === 1 ? "tap" : "taps"} not shown</div>}
             </td>
             <td className="num">{r.punches.length}</td>
-            <td>{fmtTime(r.punches[0].at)}</td>
-            <td>{r.punches.length > 1 ? fmtTime(r.punches[r.punches.length - 1].at) : <span className="muted">Only one punch</span>}</td>
+            <td>{r.firstPunch ? fmtTime(r.firstPunch) : <span className="muted">No time in</span>}</td>
+            <td>{r.lastPunch ? fmtTime(r.lastPunch) : <span className="muted">{r.firstPunch ? "Only one punch" : "—"}</span>}</td>
           </tr>
         ))}
       </tbody>

@@ -1,7 +1,8 @@
 // Payroll → Time Record: punches per employee per Manila day, middle punches included, repeat taps left out.
 import { sql } from "./db";
 import { ensurePunchStore } from "./punch-store-column";
-import { dropRepeatPunches, manilaDate, manilaTime } from "./attendance";
+import { dropRepeatPunches, manilaDate, manilaTime, pickInOut } from "./attendance";
+import { ensurePunchDirection, isPunchDirection, marksFrom, type PunchDirection } from "./punch-direction";
 
 export const TIME_RECORD_MAX_DAYS = 62;
 const PUNCH_SOURCE: Record<string, string> = { kiosk: "kiosk", manual: "added by staff" };
@@ -12,23 +13,24 @@ export function punchSourceLabel(source: string, method: string | null): string 
   return PUNCH_SOURCE[source] ?? null;
 }
 
-export type TimeRecordPunch = { at: Date; source: string; method: string | null; place: string | null };
-export type TimeRecordDay = { date: string; punches: TimeRecordPunch[]; repeats: number };
+export type TimeRecordPunch = { at: Date; source: string; method: string | null; place: string | null; direction: PunchDirection | null };
+/** firstPunch / lastPunch follow staff entries marked time in / time out; otherwise first and last by time. */
+export type TimeRecordDay = { date: string; punches: TimeRecordPunch[]; repeats: number; firstPunch: Date | null; lastPunch: Date | null };
 export type TimeRecordEmployee = {
   id: string; name: string; employeeNo: string; store: string; active: boolean; hiredOn: string | null; days: TimeRecordDay[];
 };
 
 type PunchRow = {
   employee_id: string; name: string; employee_no: string; store: string; active: boolean; hired_on: string | null;
-  punched_at: Date; source: string; method: string | null; device_store: string | null;
+  punched_at: Date; source: string; method: string | null; device_store: string | null; direction: string | null;
 };
 
 /** Employees with punches between from and to (Manila dates, inclusive), sorted by store then name; days oldest first. */
 export async function loadTimeRecord(opts: { from: string; to: string; storeId?: string; employeeId?: string }): Promise<TimeRecordEmployee[]> {
-  await ensurePunchStore();
+  await Promise.all([ensurePunchStore(), ensurePunchDirection()]);
   const rows = await sql<PunchRow[]>`
     select p.employee_id::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, e.active, e.hired_on::text,
-           p.punched_at, p.source, p.method, ds.name as device_store
+           p.punched_at, p.source, p.method, ds.name as device_store, p.direction
     from punches p
     join employees e on e.id = p.employee_id join stores s on s.id = e.store_id
     left join devices d on d.id = p.device_id left join stores ds on ds.id = coalesce(p.store_id, d.store_id)
@@ -49,12 +51,20 @@ export async function loadTimeRecord(opts: { from: string; to: string; storeId?:
     ...e,
     days: [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, ps]) => {
       // Leave out repeats the same way payroll does.
-      const kept = new Set(dropRepeatPunches(ps.map((x) => new Date(x.punched_at))).map((x) => x.getTime()));
+      const marks = marksFrom(ps);
+      const kept = new Set(dropRepeatPunches(ps.map((x) => new Date(x.punched_at)), undefined, marks).map((x) => x.getTime()));
       const shown = ps.filter((x) => kept.delete(new Date(x.punched_at).getTime()));
+      const { timeIn, timeOut } = pickInOut(shown.map((x) => new Date(x.punched_at)), marks);
       return {
         date,
-        punches: shown.map((x) => ({ at: new Date(x.punched_at), source: x.source, method: x.method, place: x.device_store && x.device_store !== x.store ? x.device_store : null })),
+        punches: shown.map((x) => ({
+          at: new Date(x.punched_at), source: x.source, method: x.method,
+          place: x.device_store && x.device_store !== x.store ? x.device_store : null,
+          direction: isPunchDirection(x.direction) ? x.direction : null,
+        })),
         repeats: ps.length - shown.length,
+        firstPunch: timeIn,
+        lastPunch: timeOut,
       };
     }),
   })).sort((a, b) => a.store.localeCompare(b.store) || a.name.localeCompare(b.name));

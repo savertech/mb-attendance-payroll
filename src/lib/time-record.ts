@@ -17,7 +17,9 @@ export function punchSourceLabel(source: string, method: string | null): string 
 
 export type TimeRecordPunch = { at: Date; source: string; method: string | null; place: string | null; direction: PunchDirection | null };
 /** firstPunch / lastPunch follow staff entries marked time in / time out; otherwise first and last by time. */
-export type TimeRecordDay = { date: string; punches: TimeRecordPunch[]; repeats: number; firstPunch: Date | null; lastPunch: Date | null };
+/** The day's shift the way payroll picks it (Schedule, else the profile's shift); dayOff when it is a rest day. */
+export type TimeRecordShift = { name: string | null; start: string; end: string } | { dayOff: true } | null;
+export type TimeRecordDay = { date: string; shift: TimeRecordShift; punches: TimeRecordPunch[]; repeats: number; firstPunch: Date | null; lastPunch: Date | null };
 export type TimeRecordEmployee = {
   id: string; name: string; employeeNo: string; store: string; active: boolean; hiredOn: string | null; days: TimeRecordDay[];
 };
@@ -71,8 +73,12 @@ export async function loadTimeRecord(opts: { from: string; to: string; storeId?:
       const kept = new Set(dropRepeatPunches(ps.map((x) => new Date(x.punched_at)), undefined, marks).map((x) => x.getTime()));
       const shown = ps.filter((x) => kept.delete(new Date(x.punched_at).getTime()));
       const { timeIn, timeOut } = pickInOut(shown.map((x) => new Date(x.punched_at)), marks);
+      const shiftOn = shiftOnBy.get(e.id)!;
+      const sh = shiftOn(date);
+      const shift: TimeRecordShift = shiftOn.dayOff?.(date) ? { dayOff: true } : sh ? { name: sh.name ?? null, start: sh.start, end: sh.end } : null;
       return {
         date,
+        shift,
         punches: shown.map((x) => ({
           at: new Date(x.punched_at), source: x.source, method: x.method,
           place: x.device_store && x.device_store !== x.store ? x.device_store : null,

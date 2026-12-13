@@ -13,8 +13,11 @@ export const addDays = (d: string, n: number) => {
   return x.toISOString().slice(0, 10);
 };
 
-/** The employee's shift on a date, or null when they have none (then punches stay on their calendar date). */
-export type ShiftOn = (date: string) => Shift | null;
+/**
+ * The employee's shift on a date, or null when they have none (then punches stay on their calendar date). On a day off
+ * it is still their regular shift (payroll measures a worked day off against it); dayOff tells whether the date is one.
+ */
+export type ShiftOn = ((date: string) => Shift | null) & { dayOff?: (date: string) => boolean };
 
 /**
  * The date a punch counts for. Looks at the shifts of the punch's calendar date and the days before and after, using
@@ -50,7 +53,7 @@ export async function loadShiftOn(
   employeeIds: string[], from: string, to: string,
   punchesOf: (employeeId: string) => Date[] = () => [], marksOf: (employeeId: string) => PunchMarks | undefined = () => undefined,
 ): Promise<(employeeId: string) => ShiftOn> {
-  if (employeeIds.length === 0) return () => () => null;
+  if (employeeIds.length === 0) return () => Object.assign(() => null, { dayOff: () => false });
   const [emps, overrides, candidates] = await Promise.all([
     sql<{ id: string; rest_days: number[]; shift_name: string | null; start_time: string | null; end_time: string | null; break_minutes: number | null }[]>`
       select e.id::text, e.rest_days, s.name as shift_name, s.start_time::text, s.end_time::text, s.break_minutes
@@ -66,7 +69,13 @@ export async function loadShiftOn(
   return (employeeId) => {
     const e = empById.get(employeeId);
     const cache = new Map<string, Shift | null>();
-    return (date) => {
+    // Schedule "Day off" for the date, else the profile's rest days when the Schedule leaves the date on Default.
+    const dayOff = (date: string) => {
+      if (!e) return false;
+      const ov = ovBy.get(`${employeeId}|${date}`);
+      return ov ? ov.start_time === null : e.rest_days.includes(dayOfWeek(date));
+    };
+    const shiftOn = (date: string) => {
       if (cache.has(date)) return cache.get(date)!;
       let shift: Shift | null = null;
       if (e) {
@@ -74,12 +83,12 @@ export async function loadShiftOn(
         const src = ov?.start_time ? ov : e;
         if (src.start_time && src.end_time) {
           shift = { start: hhmm(src.start_time), end: hhmm(src.end_time), breakMinutes: src.break_minutes ?? 60, name: src.shift_name ?? undefined };
-          const off = ov ? ov.start_time === null : e.rest_days.includes(dayOfWeek(date));
-          if (!off && candidates.length) shift = matchShift(date, shift, candidates, punchesOf(employeeId), marksOf(employeeId)).shift;
+          if (!dayOff(date) && candidates.length) shift = matchShift(date, shift, candidates, punchesOf(employeeId), marksOf(employeeId)).shift;
         }
       }
       cache.set(date, shift);
       return shift;
     };
+    return Object.assign(shiftOn, { dayOff });
   };
 }

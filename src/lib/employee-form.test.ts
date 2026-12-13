@@ -38,7 +38,7 @@ describe("parseEmployee", () => {
 });
 
 describe("hours per day", () => {
-  it("accepts 0 (use shift length) and rejects out of range", () => {
+  it("accepts 0 (no-shift fallback = 8) and rejects out of range", () => {
     const r = parseEmployee({ ...base, hours_per_day: "0" });
     expect("data" in r && r.data.hours_per_day).toBe(0);
     expect(parseEmployee({ ...base, hours_per_day: "-1" })).toMatchObject({ error: expect.stringContaining("Hours per day") });

@@ -29,7 +29,7 @@ export interface DayPay {
 export interface EmployeePay {
   rateType: "hourly" | "daily";
   rate: number; // PHP per hour or per day
-  hoursPerDay: number; // converts a daily rate to hourly where no shift applies (unworked holiday); 0 = shift length, else 8
+  hoursPerDay: number; // pass effectiveHoursPerDay(): the shift's paid hours when they have a shift, else the profile value, else 8
   minimumWageEarner: boolean; // exempt from withholding tax
   /** Flat overtime rate from Settings → Rates (linked to the Rate type, or on the profile for a custom amount). None = overtime is not paid. */
   overtimeRate?: OvertimeRate | null;
@@ -106,10 +106,14 @@ export interface PayrollResult {
   days: DayPay[];
 }
 
-/** Hours per day used for pay: the employee's own value, or when it is 0 the paid hours of their shift, or 8 with no shift. */
+/**
+ * Hours per day used for pay. The shift always wins (owner's rule, Dec 13 2026): with a shift it is the shift's paid hours
+ * (end - start - break), whatever the profile says. The profile's Hours per day is only a fallback when there is no shift,
+ * and 8 when that is 0 too.
+ */
 export function effectiveHoursPerDay(hoursPerDay: number, shiftPaidMinutes?: number | null): number {
-  if (hoursPerDay > 0) return hoursPerDay;
   if (shiftPaidMinutes && shiftPaidMinutes > 0) return shiftPaidMinutes / 60;
+  if (hoursPerDay > 0) return hoursPerDay;
   return 8;
 }
 
@@ -148,7 +152,8 @@ export function computePayroll(
     if (d.status === "absent") {
       let h = dayHoliday;
       if ((dayType === "regular_holiday" || dayType === "double_holiday") && !restDay) {
-        const dayRate = emp.rateType === "daily" ? emp.rate : hourly * hoursPerDay; // a daily rate is paid per day
+        // A daily rate is paid per day. An hourly rate pays that day's shift paid hours (Schedule or profile shift).
+        const dayRate = emp.rateType === "daily" ? emp.rate : d.scheduledMinutes > 0 ? hourlyPerMin * d.scheduledMinutes : hourly * hoursPerDay;
         h += dayRate * (dayType === "double_holiday" ? 2 : 1);
       }
       holiday += h;

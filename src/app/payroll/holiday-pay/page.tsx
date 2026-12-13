@@ -107,10 +107,12 @@ export default async function HolidayPay({ searchParams }: { searchParams: Promi
     select a.employee_id, a.work_date::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store,
            h.name as holiday, h.kind, a.status as att, a.time_in, a.time_out, d.status, d.amount::text,
            e.rate_type, e.rate::text as emp_rate,
-           -- 0 hours per day = use the paid hours of their shift (8 with no shift), as payroll does.
-           (case when e.hours_per_day > 0 then e.hours_per_day
-                 else coalesce((extract(epoch from (sh.end_time - sh.start_time)) / 60
-                                + case when sh.end_time <= sh.start_time then 1440 else 0 end - sh.break_minutes) / 60, 8) end)::text as hours_per_day,
+           -- Hours per day as payroll uses them: that day's shift paid hours, else the profile value, else 8.
+           (case when a.scheduled_minutes > 0 then a.scheduled_minutes / 60.0
+                 when sh.id is not null then (extract(epoch from (sh.end_time - sh.start_time)) / 60
+                                + case when sh.end_time <= sh.start_time then 1440 else 0 end - sh.break_minutes) / 60
+                 when e.hours_per_day > 0 then e.hours_per_day
+                 else 8 end)::text as hours_per_day,
            h.rate::text as hol_rate, h.rate_kind
     from attendance_days a
     join employees e on e.id = a.employee_id left join shifts sh on sh.id = e.shift_id join stores s on s.id = a.store_id

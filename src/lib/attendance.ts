@@ -53,6 +53,12 @@ export function shiftBounds(date: string, shift: Shift): { start: Date; end: Dat
   return { start, end };
 }
 
+/**
+ * Punches that staff marked as a time in or a time out when adding them (Payroll → Manual Time Entry),
+ * keyed by the punch time in ms. Unmarked punches (devices, kiosk, imports, older entries) are read by order.
+ */
+export type PunchMarks = ReadonlyMap<number, "in" | "out">;
+
 /** Punches this many minutes or less after the last kept punch are repeats (a double tap, or a retry after "please try again"). */
 export const REPEAT_PUNCH_MINUTES = 3;
 
@@ -60,12 +66,13 @@ export const REPEAT_PUNCH_MINUTES = 3;
  * Sorted punches with repeats left out: a punch within REPEAT_PUNCH_MINUTES of the last kept punch is dropped,
  * so a double tap is one punch. The first punch of each burst is the one kept.
  */
-export function dropRepeatPunches(punches: Date[], windowMinutes = REPEAT_PUNCH_MINUTES): Date[] {
+export function dropRepeatPunches(punches: Date[], windowMinutes = REPEAT_PUNCH_MINUTES, marks?: PunchMarks): Date[] {
   const sorted = [...punches].sort((a, b) => a.getTime() - b.getTime());
   const kept: Date[] = [];
   for (const p of sorted) {
     const last = kept[kept.length - 1];
-    if (last && p.getTime() - last.getTime() <= windowMinutes * MIN) continue;
+    // A time in / time out marked by staff is never dropped as a repeat.
+    if (last && p.getTime() - last.getTime() <= windowMinutes * MIN && !marks?.has(p.getTime())) continue;
     kept.push(p);
   }
   return kept;
@@ -75,11 +82,27 @@ export function dropRepeatPunches(punches: Date[], windowMinutes = REPEAT_PUNCH_
  * Punches that belong to a shift, sorted, repeats left out: from 4h before shift start up to 8h after shift end.
  * Lets overnight shifts and late OT stay on the right business day.
  */
-export function punchesForShift(date: string, shift: Shift, punches: Date[]): Date[] {
+export function punchesForShift(date: string, shift: Shift, punches: Date[], marks?: PunchMarks): Date[] {
   const { start, end } = shiftBounds(date, shift);
   const from = start.getTime() - 4 * 60 * MIN;
   const to = end.getTime() + 8 * 60 * MIN;
-  return dropRepeatPunches(punches.filter((p) => p.getTime() >= from && p.getTime() <= to));
+  return dropRepeatPunches(punches.filter((p) => p.getTime() >= from && p.getTime() <= to), REPEAT_PUNCH_MINUTES, marks);
+}
+
+/**
+ * Time in and time out from a day's sorted punches. A punch marked "in" is the day's first punch and one marked
+ * "out" is the last, whatever else was recorded before or after it. Without marks: first punch in, last punch out.
+ * A single unmarked punch is a time in; a single punch marked "out" is a time out with no time in.
+ * Marks that contradict each other (time out before time in) are ignored and the punches are read by order.
+ */
+export function pickInOut(sorted: Date[], marks?: PunchMarks): { timeIn: Date | null; timeOut: Date | null } {
+  const mark = (p: Date) => marks?.get(p.getTime());
+  let timeIn = sorted.find((p) => mark(p) === "in") ?? null;
+  let timeOut = [...sorted].reverse().find((p) => mark(p) === "out") ?? null;
+  if (timeIn && timeOut && timeOut <= timeIn) return pickInOut(sorted);
+  if (!timeIn) timeIn = sorted.find((p) => mark(p) !== "out" && (!timeOut || p < timeOut)) ?? null;
+  if (!timeOut) timeOut = [...sorted].reverse().find((p) => mark(p) !== "in" && (!timeIn || p > timeIn)) ?? null;
+  return { timeIn, timeOut };
 }
 
 const minutes = (a: Date, b: Date) => Math.floor((b.getTime() - a.getTime()) / MIN);
@@ -105,6 +128,7 @@ export function computeDay(
   punches: Date[],
   rules: AttendanceRules = DEFAULT_RULES,
   approvedOvertimeMinutes = 0,
+  marks?: PunchMarks,
 ): DayResult {
   const { start, end } = shiftBounds(date, shift);
   const scheduledMinutes = minutes(start, end) - shift.breakMinutes;
@@ -122,12 +146,12 @@ export function computeDay(
     nightDiffMinutes: 0,
     overtimeNightDiffMinutes: 0,
   };
-  const sorted = punchesForShift(date, shift, punches).sort((x, y) => x.getTime() - y.getTime());
+  const sorted = punchesForShift(date, shift, punches, marks).sort((x, y) => x.getTime() - y.getTime());
   if (sorted.length === 0) return base;
   // Pay uses only the first punch (time in) and the last (time out); punches in between are not read as breaks.
-  const timeIn = sorted[0];
-  if (sorted.length === 1) return { ...base, status: "incomplete", timeIn };
-  const timeOut = sorted[sorted.length - 1];
+  // Staff entries marked time in / time out decide which is which (pickInOut).
+  const { timeIn, timeOut } = pickInOut(sorted, marks);
+  if (!timeIn || !timeOut) return { ...base, status: "incomplete", timeIn, timeOut };
 
   const lateRaw = Math.max(0, minutes(start, timeIn));
   const lateMinutes = lateRaw > rules.graceMinutes ? lateRaw : 0;
@@ -161,10 +185,11 @@ export function computeDay(
 }
 
 /** How far a set of punches (sorted) is from a shift: minutes off at clock-in plus minutes off at clock-out. */
-export function shiftMismatch(date: string, shift: Shift, ps: Date[]): number {
+export function shiftMismatch(date: string, shift: Shift, ps: Date[], marks?: PunchMarks): number {
   const { start, end } = shiftBounds(date, shift);
   const off = (a: Date, b: Date) => Math.abs(Math.round((a.getTime() - b.getTime()) / MIN));
-  return off(ps[0], start) + (ps.length > 1 ? off(ps[ps.length - 1], end) : 0);
+  const { timeIn, timeOut } = pickInOut(ps, marks);
+  return (timeIn ? off(timeIn, start) : 0) + (timeOut ? off(timeOut, end) : 0);
 }
 
 /** Minimum minutes a scheduled shift must be off before switching, and how much better the other shift must fit. */
@@ -176,18 +201,18 @@ export const AUTO_SHIFT_MIN_GAIN = 60;
  * scheduled (e.g. rostered Opening but clocked Closing hours), use the shift their punches fit best.
  * Returns the scheduled shift when it fits well enough, nobody clocked, or no other shift fits clearly better.
  */
-export function matchShift(date: string, scheduled: Shift, candidates: Shift[], punches: Date[]): { shift: Shift; switched: boolean } {
+export function matchShift(date: string, scheduled: Shift, candidates: Shift[], punches: Date[], marks?: PunchMarks): { shift: Shift; switched: boolean } {
   // The day's punches as the scheduled shift sees them; another shift must take all of them, so it can't
   // match on only part of the day.
-  const ps = punchesForShift(date, scheduled, punches).sort((a, b) => a.getTime() - b.getTime());
+  const ps = punchesForShift(date, scheduled, punches, marks).sort((a, b) => a.getTime() - b.getTime());
   if (ps.length === 0) return { shift: scheduled, switched: false };
-  const own = shiftMismatch(date, scheduled, ps);
+  const own = shiftMismatch(date, scheduled, ps, marks);
   if (own < AUTO_SHIFT_MIN_OFF) return { shift: scheduled, switched: false };
   let best: Shift | null = null, bestScore = Infinity;
   for (const c of candidates) {
     if (c.start === scheduled.start && c.end === scheduled.end) continue;
-    if (punchesForShift(date, c, ps).length !== ps.length) continue;
-    const s = shiftMismatch(date, c, punchesForShift(date, c, punches).sort((a, b) => a.getTime() - b.getTime()));
+    if (punchesForShift(date, c, ps, marks).length !== ps.length) continue;
+    const s = shiftMismatch(date, c, punchesForShift(date, c, punches, marks).sort((a, b) => a.getTime() - b.getTime()), marks);
     if (s < bestScore) { best = c; bestScore = s; }
   }
   return best && bestScore + AUTO_SHIFT_MIN_GAIN <= own ? { shift: best, switched: true } : { shift: scheduled, switched: false };

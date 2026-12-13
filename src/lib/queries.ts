@@ -1,5 +1,6 @@
 import { sql } from "./db";
 import { ensurePunchStore } from "./punch-store-column";
+import { ensurePunchDirection, marksFrom } from "./punch-direction";
 import { liveStatus, type BoardEmployee, type BoardRow } from "./board";
 import { autoMatchCandidates } from "./attendance-settings";
 import { manilaDate } from "./attendance";
@@ -26,7 +27,7 @@ const hhmm = (t: string) => t.slice(0, 5);
 
 /** Load every active employee with their shift and recent punches, and compute live status. */
 export async function loadBoard(now = new Date(), storeId?: string) {
-  await Promise.all([ensurePunchStore(), ensureStoreBoardOrder()]);
+  await Promise.all([ensurePunchStore(), ensureStoreBoardOrder(), ensurePunchDirection()]);
   const today = manilaDate(now);
   const stores = await sql<{ id: string; code: string; name: string; area: string | null; grace_minutes: number; board_row: number | null; board_position: number | null }[]>`
     select id, code, name, area, grace_minutes, board_row, board_position from stores where active order by name`;
@@ -40,8 +41,8 @@ export async function loadBoard(now = new Date(), storeId?: string) {
   const ids = emps.map((e) => e.id);
   const since = new Date(now.getTime() - 36 * 3600_000);
   const punches = ids.length
-    ? await sql<{ employee_id: string; punched_at: Date; store_id: string | null }[]>`
-        select p.employee_id, p.punched_at, coalesce(p.store_id, d.store_id) as store_id from punches p left join devices d on d.id = p.device_id
+    ? await sql<{ employee_id: string; punched_at: Date; store_id: string | null; direction: string | null }[]>`
+        select p.employee_id, p.punched_at, coalesce(p.store_id, d.store_id) as store_id, p.direction from punches p left join devices d on d.id = p.device_id
         where p.employee_id = any(${ids}::uuid[]) and p.punched_at >= ${since} and p.punched_at <= ${now}
         order by p.punched_at`
     : [];
@@ -68,6 +69,7 @@ export async function loadBoard(now = new Date(), storeId?: string) {
         ]),
       ),
       punches: punches.filter((p) => p.employee_id === e.id).map((p) => new Date(p.punched_at)),
+      marks: marksFrom(punches.filter((p) => p.employee_id === e.id)),
       autoShifts,
     };
     const row = liveStatus(be, now, grace.get(e.store_id) ?? 15);

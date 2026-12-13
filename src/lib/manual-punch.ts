@@ -2,6 +2,7 @@
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypto";
 import { sql } from "./db";
 import { cookieName } from "./cookie-name";
+import { ensurePunchDirection, type PunchDirection } from "./punch-direction";
 
 export const KIOSK_COOKIE = cookieName("mb_kiosk");
 const MAX_FAILS = 5;
@@ -90,12 +91,17 @@ export async function kioskPunch(deviceId: string, employeeNo: string, pin: stri
   return { ok: true, name: e.name, direction: n % 2 === 1 ? "in" : "out", at: duplicate ? new Date(last.punched_at) : now, duplicate };
 }
 
-/** Admin-entered punch (forgot to clock, no device yet). A reason is required for the audit trail. */
-export async function adminPunch(employeeId: string, at: Date, reason: string, adminUser: string) {
+/**
+ * Admin-entered punch (forgot to clock, no device yet). A reason is required for the audit trail.
+ * direction says whether it is the day's time in (first punch) or time out (last punch); payroll follows it.
+ */
+export async function adminPunch(employeeId: string, at: Date, reason: string, adminUser: string, direction: PunchDirection) {
+  await ensurePunchDirection();
   const [e] = await sql<{ uid: string }[]>`select coalesce(device_user_id, employee_no) as uid from employees where id = ${employeeId}`;
   if (!e) throw new Error("Employee not found");
+  // Same minute already recorded: just mark it as the chosen time in / time out.
   await sql`
-    insert into punches (employee_id, device_user_id, punched_at, method, source, note)
-    values (${employeeId}, ${e.uid}, ${at}, 'manual', 'manual', ${`${reason} (by ${adminUser})`})
-    on conflict (device_user_id, punched_at) do nothing`;
+    insert into punches (employee_id, device_user_id, punched_at, method, source, note, direction)
+    values (${employeeId}, ${e.uid}, ${at}, 'manual', 'manual', ${`${reason} (by ${adminUser})`}, ${direction})
+    on conflict (device_user_id, punched_at) do update set direction = excluded.direction`;
 }

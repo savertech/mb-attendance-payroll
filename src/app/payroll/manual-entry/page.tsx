@@ -7,6 +7,8 @@ import { DIRECTION_LABEL, ensurePunchDirection, isPunchDirection } from "@/lib/p
 import { currentAccount, scheduleStores } from "@/lib/accounts";
 import { fmtTime } from "../../format";
 import { looksLikeProblem } from "@/lib/notice";
+import { can } from "@/lib/permissions";
+import { DeleteEntry } from "./delete-button";
 
 export const dynamic = "force-dynamic";
 
@@ -45,10 +47,41 @@ async function addPunch(formData: FormData) {
   redirect(back(view, "Time entry saved"));
 }
 
+/**
+ * Delete a staff-added time entry (source manual only; device and time clock punches stay). Refused when the entry's
+ * day is in a finalized payroll, because the payslip already shows it: reopen that payroll first.
+ */
+async function deleteEntry(formData: FormData) {
+  "use server";
+  const { user, stores } = await reachableStores();
+  const view = String(formData.get("view") ?? "");
+  const id = String(formData.get("id") ?? "");
+  if (!(await can(user, "manualEntry.delete"))) redirect(back(view, "Not deleted: your account is not allowed to delete time entries."));
+  if (!/^\d+$/.test(id)) redirect(back(view, "Not deleted: entry not found."));
+  const [p] = await sql<{ name: string; store_id: string; punched_at: Date; finalized: string | null }[]>`
+    select e.first_name || ' ' || e.last_name as name, e.store_id::text, p.punched_at,
+      (select to_char(pp.period_start, 'Mon FMDD') || '–' || to_char(pp.period_end, 'Mon FMDD, YYYY')
+         from payroll_periods pp
+         where pp.status <> 'draft'
+           and (p.punched_at at time zone 'Asia/Manila')::date between pp.period_start and pp.period_end + 1
+         limit 1) as finalized
+    from punches p join employees e on e.id = p.employee_id
+    where p.id = ${id} and p.source = 'manual'`;
+  if (!p) redirect(back(view, "Not deleted: entry not found."));
+  if (!stores.some((s) => s.id === p.store_id)) redirect(back(view, "Not deleted: you cannot change time for this employee."));
+  if (p.finalized) redirect(back(view, `Not deleted: this day is in a finalized payroll (${p.finalized}). Reopen that payroll first.`));
+  await sql`delete from punches where id = ${id} and source = 'manual'`;
+  revalidatePath(`/stores/${p.store_id}`);
+  revalidatePath(PAGE);
+  const when = `${new Date(p.punched_at).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "Asia/Manila" })} ${fmtTime(new Date(p.punched_at))}`;
+  redirect(back(view, `Deleted ${p.name}'s ${when} time entry. Recompute any draft payroll that includes it.`));
+}
+
 /** Payroll → Manual Time Entry: staff time entries and recent kiosk/manual punches. */
 export default async function ManualTimeEntry({ searchParams }: { searchParams: Promise<{ store?: string; msg?: string }> }) {
   const { store: storeParam = "", msg } = await searchParams;
-  const { stores } = await reachableStores();
+  const { user, stores } = await reachableStores();
+  const mayDelete = await can(user, "manualEntry.delete");
   const store = stores.some((s) => s.id === storeParam) ? storeParam : "";
   const storeIds = store ? [store] : stores.map((s) => s.id);
   const storeName = new Map(stores.map((s) => [s.id, s.name]));
@@ -57,8 +90,8 @@ export default async function ManualTimeEntry({ searchParams }: { searchParams: 
     select id, employee_no, first_name || ' ' || last_name as name, store_id::text
     from employees where store_id in ${sql(storeIds)} and active order by last_name, first_name`;
   await ensurePunchDirection();
-  const recent = storeIds.length === 0 ? [] : await sql<{ name: string; employee_no: string; store_id: string; punched_at: Date; source: string; note: string | null; direction: string | null }[]>`
-    select e.first_name || ' ' || e.last_name as name, e.employee_no, e.store_id::text, p.punched_at, p.source, p.note, p.direction
+  const recent = storeIds.length === 0 ? [] : await sql<{ id: string; name: string; employee_no: string; store_id: string; punched_at: Date; source: string; note: string | null; direction: string | null }[]>`
+    select p.id::text, e.first_name || ' ' || e.last_name as name, e.employee_no, e.store_id::text, p.punched_at, p.source, p.note, p.direction
     from punches p join employees e on e.id = p.employee_id
     where e.store_id in ${sql(storeIds)} and p.source in ('kiosk','manual') and p.punched_at > now() - interval '3 days'
     order by p.punched_at desc limit 100`;
@@ -114,17 +147,25 @@ export default async function ManualTimeEntry({ searchParams }: { searchParams: 
       <h2>Recent kiosk and manual entries</h2>
       <div className="table-wrap">
         <table className="freeze-first">
-          <thead><tr><th>Employee</th><th>Store</th><th>Time</th><th>Type</th><th>Source</th><th>Note</th></tr></thead>
+          <thead><tr><th>Employee</th><th>Store</th><th>Time</th><th>Type</th><th>Source</th><th>Note</th>{mayDelete && <th></th>}</tr></thead>
           <tbody>
-            {recent.length === 0 && <tr><td colSpan={6} className="muted">None in the last 3 days.</td></tr>}
-            {recent.map((r, i) => (
-              <tr key={i}>
+            {recent.length === 0 && <tr><td colSpan={mayDelete ? 7 : 6} className="muted">None in the last 3 days.</td></tr>}
+            {recent.map((r) => (
+              <tr key={r.id}>
                 <td>{r.name} <span className="muted">{r.employee_no}</span></td>
                 <td>{storeName.get(r.store_id) ?? "—"}</td>
                 <td>{new Date(r.punched_at).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "Asia/Manila" })} {fmtTime(new Date(r.punched_at))}</td>
                 <td>{isPunchDirection(r.direction) ? (r.direction === "in" ? "Time in" : "Time out") : <span className="muted">—</span>}</td>
                 <td>{r.source === "kiosk" ? "Time clock" : "Admin entry"}</td>
                 <td>{r.note ?? "—"}</td>
+                {mayDelete && (
+                  <td>
+                    {r.source === "manual" && (
+                      <DeleteEntry action={deleteEntry} id={r.id} view={store}
+                        label={`${r.name}'s ${new Date(r.punched_at).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "Asia/Manila" })} ${fmtTime(new Date(r.punched_at))} entry`} />
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

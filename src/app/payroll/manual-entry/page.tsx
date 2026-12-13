@@ -9,6 +9,11 @@ import { fmtTime } from "../../format";
 import { looksLikeProblem } from "@/lib/notice";
 import { can } from "@/lib/permissions";
 import { DeleteEntry } from "./delete-button";
+import { FilterForm } from "../../filter-form";
+import { manilaDate } from "@/lib/attendance";
+import { loadCutoffRules, loadPayrollCutoffs } from "@/lib/cutoff-settings";
+import { cutoffLabel, cutoffOptions, currentCutoff, withPayrolls } from "@/lib/deductions";
+import { entryWindow } from "@/lib/entry-filter";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +29,15 @@ async function reachableStores() {
   return { user: u, stores: allowed ? stores.filter((s) => allowed.includes(s.id)) : stores };
 }
 
-const back = (store: string, msg: string) => `${PAGE}?${new URLSearchParams({ ...(store ? { store } : {}), msg })}`;
+/** Back to the page with a message. `view` is the store id, or the page's query string (store + list filters). */
+const back = (view: string, msg: string) => {
+  const p = new URLSearchParams(view.includes("=") ? view : view ? { store: view } : {});
+  p.delete("msg");
+  p.set("msg", msg);
+  return `${PAGE}?${p}`;
+};
+const LIMIT_RECENT = 100;
+const LIMIT_FILTERED = 1000;
 
 async function addPunch(formData: FormData) {
   "use server";
@@ -78,8 +91,9 @@ async function deleteEntry(formData: FormData) {
 }
 
 /** Payroll → Manual Time Entry: staff time entries and recent kiosk/manual punches. */
-export default async function ManualTimeEntry({ searchParams }: { searchParams: Promise<{ store?: string; msg?: string }> }) {
-  const { store: storeParam = "", msg } = await searchParams;
+export default async function ManualTimeEntry({ searchParams }: { searchParams: Promise<{ store?: string; msg?: string; show?: string; cutoff?: string; from?: string; to?: string }> }) {
+  const sp = await searchParams;
+  const { store: storeParam = "", msg } = sp;
   const { user, stores } = await reachableStores();
   const mayDelete = await can(user, "manualEntry.delete");
   const store = stores.some((s) => s.id === storeParam) ? storeParam : "";
@@ -90,11 +104,32 @@ export default async function ManualTimeEntry({ searchParams }: { searchParams: 
     select id, employee_no, first_name || ' ' || last_name as name, store_id::text
     from employees where store_id in ${sql(storeIds)} and active order by last_name, first_name`;
   await ensurePunchDirection();
+
+  // List filters: Manual entries only, and a day / date range / payroll cut-off (replaces the default last 3 days).
+  const manualOnly = sp.show === "manual";
+  const today = manilaDate(new Date());
+  const [rules, opened] = await Promise.all([loadCutoffRules(), loadPayrollCutoffs()]);
+  const win = entryWindow(sp, rules, opened);
+  const current = currentCutoff(today, rules, opened);
+  const cutoffs = withPayrolls(cutoffOptions(today, 12, 0, rules), opened).filter((o) => o.start <= today);
+  if (win?.cutoff && !cutoffs.some((o) => o.start === win.cutoff)) cutoffs.push({ start: win.start, end: win.end, payDate: win.end, cutoff: 1 });
+  cutoffs.sort((a, b) => b.start.localeCompare(a.start));
+  const limit = win ? LIMIT_FILTERED : LIMIT_RECENT;
+  const sources = manualOnly ? ["manual"] : ["kiosk", "manual"];
   const recent = storeIds.length === 0 ? [] : await sql<{ id: string; name: string; employee_no: string; store_id: string; punched_at: Date; source: string; note: string | null; direction: string | null }[]>`
     select p.id::text, e.first_name || ' ' || e.last_name as name, e.employee_no, e.store_id::text, p.punched_at, p.source, p.note, p.direction
     from punches p join employees e on e.id = p.employee_id
-    where e.store_id in ${sql(storeIds)} and p.source in ('kiosk','manual') and p.punched_at > now() - interval '3 days'
-    order by p.punched_at desc limit 100`;
+    where e.store_id in ${sql(storeIds)} and p.source in ${sql(sources)}
+      and ${win
+        ? sql`(p.punched_at at time zone 'Asia/Manila')::date between ${win.start}::date and ${win.end}::date`
+        : sql`p.punched_at > now() - interval '3 days'`}
+    order by p.punched_at desc limit ${limit}`;
+  const filterQs = new URLSearchParams({
+    ...(store ? { store } : {}), ...(manualOnly ? { show: "manual" } : {}),
+    ...(win?.cutoff ? { cutoff: win.cutoff } : win ? { from: win.start, to: win.end } : {}),
+  }).toString();
+  const what = manualOnly ? "manual entries" : "kiosk or manual entries";
+  const emptyText = win ? `No ${what} ${win.start === win.end && !win.cutoff ? "on" : "in"} ${win.label}.` : `No ${what} in the last 3 days.`;
   const nowLocal = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 16);
 
   // Employee choices grouped by store when showing all stores.
@@ -110,6 +145,9 @@ export default async function ManualTimeEntry({ searchParams }: { searchParams: 
             {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
+        {manualOnly && <input type="hidden" name="show" value="manual" />}
+        {win?.cutoff && <input type="hidden" name="cutoff" value={win.cutoff} />}
+        {win && !win.cutoff && <><input type="hidden" name="from" value={win.start} /><input type="hidden" name="to" value={win.end} /></>}
         <button type="submit">Show</button>
       </form>
 
@@ -144,12 +182,32 @@ export default async function ManualTimeEntry({ searchParams }: { searchParams: 
 
       <p className="muted">To set up a store phone or tablet as a time clock, go to <Link className="link" href="/devices">Devices → Store time clock</Link>. Employee PINs and device IDs are under <Link className="link" href={`/employees/pins${store ? `?store=${store}` : ""}`}>Employees → Pins and Device IDs</Link>.</p>
 
-      <h2>Recent kiosk and manual entries</h2>
+      <h2>{win ? `${manualOnly ? "Manual" : "Kiosk and manual"} entries, ${win.label}` : `Recent ${manualOnly ? "manual" : "kiosk and manual"} entries`}</h2>
+      <FilterForm className="toolbar">
+        {store && <input type="hidden" name="store" value={store} />}
+        <label>Show
+          <select name="show" defaultValue={manualOnly ? "manual" : ""}>
+            <option value="">Kiosk and manual entries</option>
+            <option value="manual">Manual entries only</option>
+          </select>
+        </label>
+        <label>Cut-off
+          <select name="cutoff" defaultValue={win?.cutoff ?? ""}>
+            <option value="">— Use dates —</option>
+            {cutoffs.map((o) => <option key={o.start} value={o.start}>{cutoffLabel(o)}{o.start === current.start ? " (current)" : ""}</option>)}
+          </select>
+        </label>
+        <label>From<input type="date" name="from" defaultValue={win && !win.cutoff ? win.start : ""} /></label>
+        <label>To<input type="date" name="to" defaultValue={win && !win.cutoff ? win.end : ""} /></label>
+        <button type="submit">Filter</button>
+        {(win || manualOnly) && <Link className="link" href={`${PAGE}${store ? `?store=${store}` : ""}`}>Clear</Link>}
+      </FilterForm>
+      <p className="muted">Pick a cut-off, or a From date for a single day (add a To date for a range). With no dates the list shows the last 3 days.</p>
       <div className="table-wrap">
         <table className="freeze-first">
           <thead><tr><th>Employee</th><th>Store</th><th>Time</th><th>Type</th><th>Source</th><th>Note</th>{mayDelete && <th></th>}</tr></thead>
           <tbody>
-            {recent.length === 0 && <tr><td colSpan={mayDelete ? 7 : 6} className="muted">None in the last 3 days.</td></tr>}
+            {recent.length === 0 && <tr><td colSpan={mayDelete ? 7 : 6} className="muted">{emptyText}</td></tr>}
             {recent.map((r) => (
               <tr key={r.id}>
                 <td>{r.name} <span className="muted">{r.employee_no}</span></td>
@@ -161,7 +219,7 @@ export default async function ManualTimeEntry({ searchParams }: { searchParams: 
                 {mayDelete && (
                   <td>
                     {r.source === "manual" && (
-                      <DeleteEntry action={deleteEntry} id={r.id} view={store}
+                      <DeleteEntry action={deleteEntry} id={r.id} view={filterQs}
                         label={`${r.name}'s ${new Date(r.punched_at).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "Asia/Manila" })} ${fmtTime(new Date(r.punched_at))} entry`} />
                     )}
                   </td>
@@ -171,6 +229,7 @@ export default async function ManualTimeEntry({ searchParams }: { searchParams: 
           </tbody>
         </table>
       </div>
+      {recent.length >= limit && <p className="muted">Showing the latest {limit} entries. Narrow the dates or pick one store to see the rest.</p>}
     </>
   );
 }

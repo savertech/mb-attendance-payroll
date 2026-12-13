@@ -277,7 +277,7 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
       cash_advance_total: pay.cashAdvanceDeductions.reduce((a, c) => a + c.amount, 0),
       other_deductions_total: pay.otherDeductions.reduce((a, c) => a + c.amount, 0),
       total_deductions: pay.totalDeductions, net_pay: pay.netPay,
-      details: { cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings, scheduleNotes, holidayNotes, days: pay.days, ...(lateRate ? { lateRatePerMinute: lateRate } : {}), ...(utRate ? { undertimeRate: utRate } : {}) },
+      details: { cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings, scheduleNotes, holidayNotes, days: pay.days, ...(lateRate ? { lateRatePerMinute: lateRate } : {}), ...(utRate ? { undertimeRate: utRate } : {}), ...(pay.nightDiffHours ? { nightDiffHours: pay.nightDiffHours } : {}) },
     });
   }
   return { dayRows, itemRows, warnings };

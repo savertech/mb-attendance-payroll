@@ -16,11 +16,18 @@ describe("night differential per shift", () => {
     expect(r.nightDiffPay).toBe(0);
     expect(r.grossPay).toBe(480);
   });
-  it("pays the shift's amount per hour x night hours, prorated by the minute", () => {
+  it("pays the shift's amount per WHOLE night hour (90 min = 1 hour)", () => {
     const r = computePayroll(emp, [{ result: day(90), dayType: "regular", restDay: false, nightDiffPerHour: 20 }], opts);
-    expect(r.nightDiffPay).toBe(30);
-    expect(r.days[0].nightDiff).toBe(30);
-    expect(r.grossPay).toBe(510);
+    expect(r.nightDiffPay).toBe(20);
+    expect(r.nightDiffHours).toBe(1);
+    expect(r.days[0].nightDiff).toBe(20);
+    expect(r.days[0].nightDiffHours).toBe(1);
+    expect(r.grossPay).toBe(500);
+  });
+  it("pays nothing under 60 night minutes", () => {
+    const r = computePayroll(emp, [{ result: day(59), dayType: "regular", restDay: false, nightDiffPerHour: 20 }], opts);
+    expect(r.nightDiffPay).toBe(0);
+    expect(r.nightDiffHours).toBe(0);
   });
   it("adds up over days, each with its own shift's amount", () => {
     const r = computePayroll(emp, [
@@ -33,7 +40,8 @@ describe("night differential per shift", () => {
     expect(nightDiffRateOf(false, "25")).toBeNull();
     expect(nightDiffRateOf(true, "0")).toBeNull();
     expect(nightDiffRateOf(true, "25.50")).toBe(25.5);
-    expect(nightDiffFor(45, 40)).toBe(30);
+    expect(nightDiffFor(45, 40)).toBe(0);
+    expect(nightDiffFor(150, 40)).toBe(80);
     expect(nightDiffFor(45, null)).toBe(0);
   });
 });

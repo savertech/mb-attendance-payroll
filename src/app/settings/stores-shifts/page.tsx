@@ -170,7 +170,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       <label className="mini nd-check" title="Pay night differential for hours worked on this shift between 10 PM and 6 AM">
         <input type="checkbox" name="night_diff" defaultChecked={s?.night_diff ?? false} />Night differential
       </label>
-      <label className="mini" title="Night differential amount in pesos per hour, prorated by the minute">₱/hour<input name="night_diff_rate" type="number" min={0} step="0.01" defaultValue={s && Number(s.night_diff_rate) > 0 ? Number(s.night_diff_rate).toFixed(2) : ""} placeholder="0.00" className="xs" /></label>
+      <label className="mini" title="Night differential amount in pesos per whole hour">₱/hour<input name="night_diff_rate" type="number" min={0} step="0.01" defaultValue={s && Number(s.night_diff_rate) > 0 ? Number(s.night_diff_rate).toFixed(2) : ""} placeholder="0.00" className="xs" /></label>
       {s && <select name="active" defaultValue={s.active ? "1" : "0"} aria-label="Status"><option value="1">In use</option><option value="0">Retired</option></select>}
       <button type="submit" className={s ? "secondary" : ""}>{s ? "Save" : "Add shift"}</button>
       {s && <span className="muted">{s.staff} staff</span>}
@@ -198,8 +198,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <p className="muted">An end time earlier than the start time means the shift ends the next day (night shift).
           Stores = where the shift is used: the Schedule page only offers a store the shifts ticked for it.
           A shift with no stores ticked is used at all stores. Press Save after changing the ticks.
-          Night differential is paid only on shifts with it ticked: the ₱/hour amount for each hour worked on that shift between
-          10 PM and 6 AM (counted by the minute; overtime excluded). Unticked shifts get no night differential.</p>
+          Night differential is paid only on shifts with it ticked: the ₱/hour amount for each whole hour worked on that shift between
+          10 PM and 6 AM (under 60 minutes pays nothing, 90 minutes = 1 hour; overtime excluded). Unticked shifts get no night differential.</p>
         {shifts.map((s) => shiftRow(s))}
         <h3>New shift</h3>
         {shiftRow()}

@@ -33,7 +33,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
     where employee_id = ${employeeId} and work_date between ${i.period_start}::date and ${i.period_end}::date
     order by work_date`;
   const sumDays = (k: "regular_minutes" | "late_minutes" | "undertime_minutes" | "overtime_approved_minutes") => days.reduce((a, d) => a + d[k], 0);
-  const details = i.details as unknown as { otherDeductions?: { label: string; amount: number; remarks?: string }[]; days?: DayPay[]; lateRatePerMinute?: number; undertimeRate?: { unit: "minute" | "hour"; amount: number } };
+  const details = i.details as unknown as { otherDeductions?: { label: string; amount: number; remarks?: string }[]; days?: DayPay[]; lateRatePerMinute?: number; nightDiffHours?: number; undertimeRate?: { unit: "minute" | "hour"; amount: number } };
   // Per-day gross pay, saved when the payroll was computed. Older payrolls don't have it until recomputed.
   const dayPay = details.days ? new Map(details.days.map((d) => [d.date, d])) : null;
   const payCell = (date: string) => {
@@ -50,7 +50,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
         {part("Premium", x.premium)}
         {part("Holiday", x.holiday)}
         {part("OT", x.overtime)}
-        {part("Night diff", x.nightDiff)}
+        {part(x.nightDiffHours ? `Night diff ${x.nightDiffHours} h` : "Night diff", x.nightDiff)}
       </td>
     );
   };
@@ -72,6 +72,12 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
     ? [n("late_minutes") ? `${n("late_minutes")} min late × ${lateRate ? peso(lateRate) : perMinFormula}` : "",
        n("undertime_minutes") ? `${n("undertime_minutes")} min undertime × ${utText}` : ""].filter(Boolean).join(" + ")
     : `${lateMin} min × ${perMinFormula}`;
+
+  // Night differential: whole night hours (10 PM-6 AM) x the shift's ₱ per hour. One rate in the cutoff shows "N h × ₱X".
+  const ndHours = details.nightDiffHours ?? 0;
+  const ndRates = new Set((details.days ?? []).filter((d) => d.nightDiffHours).map((d) => (d.nightDiff / d.nightDiffHours!).toFixed(2)));
+  const ndNote = !ndHours ? undefined
+    : `${ndHours} hour${ndHours === 1 ? "" : "s"}${ndRates.size === 1 ? ` × ${peso(Number([...ndRates][0]))}` : ""} (whole hours from 10 PM to 6 AM)`;
 
   return (
     <>
@@ -104,7 +110,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
               {line("Rest day / holiday premium", n("premium_pay"))}
               {line("Holiday pay", n("holiday_pay"))}
               {line("Overtime pay", n("overtime_pay"))}
-              {line("Night differential", n("night_diff_pay"))}
+              {line("Night differential", n("night_diff_pay"), false, ndNote)}
             </tbody>
             <tfoot><tr><td>Gross pay</td><td className="num">{peso(n("gross_pay"))}</td></tr></tfoot>
           </table>

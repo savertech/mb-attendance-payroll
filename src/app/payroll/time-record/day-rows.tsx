@@ -8,7 +8,7 @@ export const fmtDay = (d: string) =>
 const shortDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" });
 
 /** A punch's time; a punch on another calendar date than the work day (after midnight on an overnight shift) also shows its date. */
-function PunchTime({ at, day }: { at: Date; day: string }) {
+export function PunchTime({ at, day }: { at: Date; day: string }) {
   const cal = manilaDate(at);
   return <>{fmtTime(at)}{cal !== day && <span className="muted"> {shortDay(cal)}</span>}</>;
 }

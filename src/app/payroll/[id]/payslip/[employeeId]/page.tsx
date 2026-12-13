@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { sql } from "@/lib/db";
-import { fmtTime, peso } from "../../../../format";
+import { peso } from "../../../../format";
 import type { DayPay } from "@/lib/payroll";
 import { PrintButton } from "./print-button";
+import { PunchTime } from "../../../time-record/day-rows";
 
 export const dynamic = "force-dynamic";
 
@@ -138,8 +139,8 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
                   <tr key={d.work_date} className={`tr-${d.status}`}>
                     <td>{fmtDay(d.work_date)}</td>
                     <td>{STATUS[d.status] ?? d.status}</td>
-                    <td>{d.time_in ? fmtTime(new Date(d.time_in)) : "—"}</td>
-                    <td>{d.time_out ? fmtTime(new Date(d.time_out)) : "—"}</td>
+                    <td>{d.time_in ? <PunchTime at={new Date(d.time_in)} day={d.work_date} /> : "—"}</td>
+                    <td>{d.time_out ? <PunchTime at={new Date(d.time_out)} day={d.work_date} /> : "—"}</td>
                     <td className="num">{hm(d.regular_minutes)}</td>
                     <td className="num">{d.late_minutes ? `${d.late_minutes}m` : "—"}</td>
                     <td className="num">{d.undertime_minutes ? `${d.undertime_minutes}m` : "—"}</td>

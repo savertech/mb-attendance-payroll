@@ -2,15 +2,35 @@
 import { sql } from "./db";
 
 /** A device that called /iclock with a serial number that is not registered on the Devices page. */
-export type AdmsAttempt = { sn: string; ip: string; path: string; at: Date; count: number };
+export type AdmsAttempt = { sn: string; ip: string; path: string; at: Date; count: number; since: Date };
 
 const MAX_UNKNOWN = 50;
-const g = globalThis as unknown as { __admsUnknown?: Map<string, AdmsAttempt> };
+/** A device silent this long that calls again counts as a new connection attempt (devices retry every few seconds while on). */
+export const RETRY_GAP_MS = 10 * 60_000;
+const g = globalThis as unknown as { __admsUnknown?: Map<string, AdmsAttempt>; __admsDismissed?: Map<string, Date> };
 const unknown = (g.__admsUnknown ??= new Map<string, AdmsAttempt>());
+const dismissed = (g.__admsDismissed ??= new Map<string, Date>());
 
-/** Unregistered devices seen since the app started, newest first (kept in memory only). */
+/** Start of the attempt streak this call belongs to: a new streak begins after RETRY_GAP_MS of silence. */
+export function attemptSince(prev: { at: Date; since: Date } | undefined, now: Date): Date {
+  return prev && now.getTime() - prev.at.getTime() < RETRY_GAP_MS ? prev.since : now;
+}
+
+/** Hidden when dismissed after its current attempt streak began; a new attempt after a quiet gap shows it again. */
+export function isDismissed(a: { since: Date }, dismissedAt: Date | undefined): boolean {
+  return !!dismissedAt && dismissedAt.getTime() >= a.since.getTime();
+}
+
+/** Unregistered devices seen since the app started and not dismissed, newest first (kept in memory only). */
 export function unknownAdmsAttempts(): AdmsAttempt[] {
-  return [...unknown.values()].sort((a, b) => b.at.getTime() - a.at.getTime());
+  return [...unknown.values()]
+    .filter((a) => !isDismissed(a, dismissed.get(a.sn)))
+    .sort((a, b) => b.at.getTime() - a.at.getTime());
+}
+
+/** Hide an unregistered device from the Devices page until it tries to connect again after a quiet gap. */
+export function dismissAdmsAttempt(sn: string) {
+  if (unknown.has(sn)) dismissed.set(sn, new Date());
 }
 
 function clientIp(req: Request): string {
@@ -26,12 +46,15 @@ function noteUnknown(req: Request, sn: string | null) {
   if (!prev) {
     console.warn(`[adms] unregistered device ${key} from ${ip} called ${path}`);
     if (unknown.size >= MAX_UNKNOWN) {
-      const oldest = unknownAdmsAttempts().at(-1);
-      if (oldest) unknown.delete(oldest.sn);
+      const oldest = [...unknown.values()].sort((a, b) => a.at.getTime() - b.at.getTime())[0];
+      if (oldest) { unknown.delete(oldest.sn); dismissed.delete(oldest.sn); }
     }
   }
+  const now = new Date();
+  const since = attemptSince(prev, now);
+  const count = since === now ? 1 : (prev?.count ?? 0) + 1; // count tries in this attempt only
   unknown.delete(key); // re-insert so the map keeps recent entries last
-  unknown.set(key, { sn: key, ip, path, at: new Date(), count: (prev?.count ?? 0) + 1 });
+  unknown.set(key, { sn: key, ip, path, at: now, count, since });
 }
 
 /**
@@ -45,7 +68,7 @@ export async function admsDevice(sn: string | null, req?: Request) {
       with old as (select id, last_seen_at from devices where serial_no = ${sn} and vendor = 'zkteco')
       update devices d set last_seen_at = now() from old where d.id = old.id
       returning d.id, old.last_seen_at as prev_seen`;
-    if (d) unknown.delete(sn);
+    if (d) { unknown.delete(sn); dismissed.delete(sn); }
   }
   if (!d && req) noteUnknown(req, sn);
   return d ? { id: d.id, prevSeen: d.prev_seen } : null;

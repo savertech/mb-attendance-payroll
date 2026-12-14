@@ -9,7 +9,7 @@ import { ensurePunchStore } from "@/lib/punch-store-column";
 import { unknownAdmsAttempts } from "@/lib/adms";
 import { cookies } from "next/headers";
 import { LanPull } from "./lan-pull";
-import { resendPunches, setupStoreClock } from "./actions";
+import { dismissUnknownDevice, resendPunches, setupStoreClock } from "./actions";
 import { AUTO_DAYS, AUTO_EVERY_MS, OFFLINE_GAP_MS, recentCommands, recentTraffic, manilaStamp, type CommandRow } from "@/lib/adms-commands";
 import { scheduleStores } from "@/lib/accounts";
 import { isPrivateLanIp, LAN_IPS_COOKIE } from "@/lib/zk-lan";
@@ -147,12 +147,17 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
           <h2>Devices trying to connect that are not registered</h2>
           <p className="muted">
             These devices reached this app but their serial number is not in the list below, so their punches are refused.
-            If one is yours, save it above using exactly this serial number.
+            If one is yours, save it above using exactly this serial number. Dismiss hides a notice; it comes back if that device
+            stops and later tries to connect again.
           </p>
           <ul>
             {attempts.map((a) => (
               <li key={a.sn}>
-                <b>{a.sn}</b> from {a.ip}, last tried {fmtTime(a.at)} ({a.count} {a.count === 1 ? "try" : "tries"})
+                <form action={dismissUnknownDevice} className="inline">
+                  <span><b>{a.sn}</b> from {a.ip}, last tried {fmtTime(a.at)} ({a.count} {a.count === 1 ? "try" : "tries"})</span>{" "}
+                  <input type="hidden" name="sn" value={a.sn} />
+                  <button type="submit" className="secondary small-btn" aria-label={`Dismiss ${a.sn}`}>Dismiss</button>
+                </form>
               </li>
             ))}
           </ul>

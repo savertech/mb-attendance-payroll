@@ -8,6 +8,16 @@ import { createKiosk, KIOSK_COOKIE } from "@/lib/manual-punch";
 import { isSecureRequest } from "@/lib/cookie-secure";
 import { ensurePunchStore } from "@/lib/punch-store-column";
 import { queueCommands, resendCommands } from "@/lib/adms-commands";
+import { dismissAdmsAttempt } from "@/lib/adms";
+
+/** Hide an unregistered device's notice. It shows again if the device tries to connect again later. */
+export async function dismissUnknownDevice(fd: FormData) {
+  const me = await currentAccount();
+  if (!me) redirect("/login");
+  dismissAdmsAttempt(String(fd.get("sn") ?? ""));
+  revalidatePath("/devices");
+  redirect("/devices?msg=" + encodeURIComponent("Notice dismissed. It will show again if that device tries to connect again."));
+}
 
 /** Delete a device. Punches it recorded are kept (attendance and payroll use them); they just lose the device link. */
 export async function deleteDevice(fd: FormData) {

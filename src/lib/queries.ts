@@ -20,6 +20,8 @@ export interface StoreSummary {
   lateNotIn: number;
   absent: number;
   lateToday: number;
+  /** Staff working a half day today (half-day rule). */
+  halfDay: number;
   scheduled: number;
   dayOff: number;
 }
@@ -99,6 +101,7 @@ export async function loadBoard(now = new Date(), storeId?: string) {
         onDuty: c("on_duty"), clockedOut: c("clocked_out"), lateNotIn: c("late_not_in"), absent: c("absent"),
         scheduled: c("scheduled"), dayOff: c("day_off"),
         lateToday: r.filter((x) => x.lateMinutes > 0).length,
+        halfDay: r.filter((x) => x.halfDay).length,
       };
     })
     .sort(compareBoardOrder);

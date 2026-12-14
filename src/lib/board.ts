@@ -29,6 +29,8 @@ export interface BoardRow {
   timeIn: Date | null;
   timeOut: Date | null;
   lateMinutes: number;
+  /** Today falls under the half-day rule (ticked shift, time in past the late limit). */
+  halfDay?: boolean;
   /** Set when today's punches came from another store's device (working at that store). */
   atStoreId?: string;
 }
@@ -100,7 +102,8 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
   // in, (break out, break in,) ... out; a marked time in / time out wins over the order.
   const { timeIn, timeOut, onDuty } = dutyFrom(ps, e.marks);
   // Half-day rule: very late = half day, late counted from the half-day time in (e.g. 1 PM).
-  const dayStart = halfDayStart(date, shift, timeIn) ?? start;
+  const hs = halfDayStart(date, shift, timeIn);
+  const dayStart = hs ?? start;
   const lateRaw = timeIn ? Math.max(0, Math.floor((timeIn.getTime() - dayStart.getTime()) / MIN)) : 0;
   const lateMinutes = lateRaw > graceMinutes ? lateRaw : 0;
   return {
@@ -112,5 +115,6 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
     timeIn,
     timeOut,
     lateMinutes,
+    ...(hs ? { halfDay: true } : {}),
   };
 }

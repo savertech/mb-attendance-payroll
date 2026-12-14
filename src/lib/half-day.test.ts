@@ -69,5 +69,11 @@ describe("half-day rule", () => {
   it("dashboard shows late from 1 PM on a half day", () => {
     const row = liveStatus({ id: "e", name: "A", storeId: "s", shift, restDays: [], punches: [t("13:20")] }, t("14:00"));
     expect(row.lateMinutes).toBe(20);
+    expect(row.halfDay).toBe(true);
+  });
+  it("dashboard does not mark a normal day as half day", () => {
+    const row = liveStatus({ id: "e", name: "A", storeId: "s", shift, restDays: [], punches: [t("09:00")] }, t("10:00"));
+    expect(row.halfDay).toBeUndefined();
+    expect(row.lateMinutes).toBe(60);
   });
 });

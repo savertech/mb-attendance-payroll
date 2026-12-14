@@ -148,7 +148,7 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
           <p className="muted">
             These devices reached this app but their serial number is not in the list below, so their punches are refused.
             If one is yours, save it above using exactly this serial number. Dismiss hides a notice; it comes back if that device
-            stops and later tries to connect again.
+            is still trying to connect 1 minute later.
           </p>
           <ul>
             {attempts.map((a) => (

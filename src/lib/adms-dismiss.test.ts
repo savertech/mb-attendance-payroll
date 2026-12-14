@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("./db", () => ({ sql: () => [] }));
-import { attemptSince, isDismissed, RETRY_GAP_MS } from "./adms";
+import { attemptSince, DISMISS_MS, isDismissed, RETRY_GAP_MS } from "./adms";
 
 const t = (ms: number) => new Date(1_700_000_000_000 + ms);
 
@@ -14,9 +14,10 @@ describe("unregistered device notice dismiss", () => {
     expect(attemptSince(prev, t(RETRY_GAP_MS))).toEqual(t(RETRY_GAP_MS));
     expect(attemptSince(undefined, t(5))).toEqual(t(5));
   });
-  it("hides a dismissed attempt and shows a later one", () => {
-    expect(isDismissed({ since: t(0) }, undefined)).toBe(false);
-    expect(isDismissed({ since: t(0) }, t(1000))).toBe(true);
-    expect(isDismissed({ since: t(2000) }, t(1000))).toBe(false);
+  it("hides a dismissed device until it tries again 1 minute or more later", () => {
+    expect(isDismissed({ at: t(0) }, undefined)).toBe(false);
+    expect(isDismissed({ at: t(0) }, t(1000))).toBe(true); // last try was before the dismiss
+    expect(isDismissed({ at: t(1000 + DISMISS_MS - 1) }, t(1000))).toBe(true);
+    expect(isDismissed({ at: t(1000 + DISMISS_MS) }, t(1000))).toBe(false);
   });
 });

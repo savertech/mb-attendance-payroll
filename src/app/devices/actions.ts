@@ -16,7 +16,7 @@ export async function dismissUnknownDevice(fd: FormData) {
   if (!me) redirect("/login");
   dismissAdmsAttempt(String(fd.get("sn") ?? ""));
   revalidatePath("/devices");
-  redirect("/devices?msg=" + encodeURIComponent("Notice dismissed. It will show again if that device tries to connect again."));
+  redirect("/devices?msg=" + encodeURIComponent("Notice dismissed. It will show again if that device is still trying to connect after 1 minute."));
 }
 
 /** Delete a device. Punches it recorded are kept (attendance and payroll use them); they just lose the device link. */

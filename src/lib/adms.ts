@@ -16,9 +16,12 @@ export function attemptSince(prev: { at: Date; since: Date } | undefined, now: D
   return prev && now.getTime() - prev.at.getTime() < RETRY_GAP_MS ? prev.since : now;
 }
 
-/** Hidden when dismissed after its current attempt streak began; a new attempt after a quiet gap shows it again. */
-export function isDismissed(a: { since: Date }, dismissedAt: Date | undefined): boolean {
-  return !!dismissedAt && dismissedAt.getTime() >= a.since.getTime();
+/** After Dismiss, a device that tries to connect again this long after the dismiss shows up again. */
+export const DISMISS_MS = 60_000;
+
+/** Hidden unless the device tried to connect again DISMISS_MS or more after it was dismissed. */
+export function isDismissed(a: { at: Date }, dismissedAt: Date | undefined): boolean {
+  return !!dismissedAt && a.at.getTime() - dismissedAt.getTime() < DISMISS_MS;
 }
 
 /** Unregistered devices seen since the app started and not dismissed, newest first (kept in memory only). */
@@ -28,7 +31,7 @@ export function unknownAdmsAttempts(): AdmsAttempt[] {
     .sort((a, b) => b.at.getTime() - a.at.getTime());
 }
 
-/** Hide an unregistered device from the Devices page until it tries to connect again after a quiet gap. */
+/** Hide an unregistered device from the Devices page; it shows again if it tries to connect 1 minute or more later. */
 export function dismissAdmsAttempt(sn: string) {
   if (unknown.has(sn)) dismissed.set(sn, new Date());
 }

@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import { computeDay, manilaTime, type Shift } from "./attendance";
+import { computePayroll } from "./payroll";
+import { liveStatus } from "./board";
+
+const rule = { lateMinutes: 150, timeIn: "13:00" };
+const shift: Shift = { start: "08:00", end: "17:00", breakMinutes: 60, halfDay: rule };
+const D = "2026-12-02";
+const t = (hhmm: string) => manilaTime(D, hhmm);
+const rules = { graceMinutes: 15, minOvertimeMinutes: 30 };
+const opts = { contributionSchedule: "split" as const, cutoff: 1 as const };
+const emp = { rateType: "daily" as const, rate: 500, hoursPerDay: 8, minimumWageEarner: true };
+
+describe("half-day rule", () => {
+  it("is a normal late day at exactly 150 minutes late", () => {
+    const d = computeDay(D, shift, [t("10:30"), t("17:00")], rules);
+    expect(d.halfDay).toBe(false);
+    expect(d.lateMinutes).toBe(150);
+  });
+  it("is a half day from 1 PM when more than 150 minutes late; on time at 1 PM", () => {
+    const d = computeDay(D, shift, [t("10:31"), t("17:00")], rules);
+    expect(d.halfDay).toBe(true);
+    expect(d.lateMinutes).toBe(0);
+    expect(d.regularMinutes).toBe(240);
+  });
+  it("counts late from 1 PM: 1:20 PM = 20 minutes late", () => {
+    const d = computeDay(D, shift, [t("13:20"), t("17:00")], rules);
+    expect(d.halfDay).toBe(true);
+    expect(d.lateMinutes).toBe(20);
+    expect(d.regularMinutes).toBe(220);
+  });
+  it("keeps the store's grace on the half-day time in", () => {
+    const d = computeDay(D, shift, [t("13:10"), t("17:00")], rules);
+    expect(d.lateMinutes).toBe(0);
+  });
+  it("counts undertime and overtime against the shift end", () => {
+    const ut = computeDay(D, shift, [t("13:00"), t("16:30")], rules);
+    expect(ut.undertimeMinutes).toBe(30);
+    const ot = computeDay(D, shift, [t("13:00"), t("18:00")], rules, 60);
+    expect(ot.overtimeClaimableMinutes).toBe(60);
+    expect(ot.overtimeApprovedMinutes).toBe(60);
+  });
+  it("does nothing on shifts without the rule ticked", () => {
+    const d = computeDay(D, { ...shift, halfDay: null }, [t("13:20"), t("17:00")], rules);
+    expect(d.halfDay).toBe(false);
+    expect(d.lateMinutes).toBe(320);
+  });
+  it("is skipped when 1 PM is outside the shift (night shift)", () => {
+    const night: Shift = { start: "22:00", end: "06:00", breakMinutes: 60, halfDay: rule };
+    const d = computeDay(D, night, [t("23:00"), manilaTime(D, "06:00", 1)], rules);
+    expect(d.halfDay).toBe(false);
+  });
+  it("pays half the daily rate, late at the normal per-minute rate, and counts 0.5 day", () => {
+    const d = computeDay(D, shift, [t("13:20"), t("17:00")], rules);
+    const r = computePayroll(emp, [{ result: d, dayType: "regular", restDay: false }], opts);
+    expect(r.basicPay).toBe(250);
+    expect(r.lateUndertimeDeduction).toBeCloseTo(20 * (500 / 480), 2);
+    expect(r.daysPresent).toBe(0.5);
+    expect(r.halfDays).toBe(1);
+    expect(r.days[0].halfDay).toBe(true);
+  });
+  it("pays a full day plus a half day as 1.5 days", () => {
+    const full = computeDay("2026-12-03", shift, [manilaTime("2026-12-03", "08:00"), manilaTime("2026-12-03", "17:00")], rules);
+    const half = computeDay(D, shift, [t("13:00"), t("17:00")], rules);
+    const r = computePayroll(emp, [{ result: half, dayType: "regular", restDay: false }, { result: full, dayType: "regular", restDay: false }], opts);
+    expect(r.basicPay).toBe(750);
+    expect(r.daysPresent).toBe(1.5);
+  });
+  it("dashboard shows late from 1 PM on a half day", () => {
+    const row = liveStatus({ id: "e", name: "A", storeId: "s", shift, restDays: [], punches: [t("13:20")] }, t("14:00"));
+    expect(row.lateMinutes).toBe(20);
+  });
+});

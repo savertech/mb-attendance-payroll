@@ -8,6 +8,7 @@ import { DeleteRow } from "./delete-button";
 import { ensureStoreBoardOrder } from "@/lib/store-board-order";
 import { ensureShiftStores, loadShiftStores } from "@/lib/shift-stores";
 import { ensureShiftNightDiff } from "@/lib/shift-night-diff";
+import { ensureHalfDay, loadHalfDayRule, saveHalfDayRule } from "@/lib/half-day";
 
 export const dynamic = "force-dynamic";
 
@@ -67,6 +68,8 @@ async function saveShift(fd: FormData) {
   if (!Number.isFinite(ndRate) || ndRate < 0 || ndRate > 100000) back("Night differential amount must be a peso amount per hour (0 or more).", true);
   if (nightDiff && !(ndRate > 0)) back("Night differential is ticked: enter the amount per hour (more than ₱0).", true);
   await ensureShiftNightDiff();
+  const halfDay = fd.get("half_day") === "on";
+  await ensureHalfDay();
   const picked = fd.getAll("store_ids").map(String).filter((v) => /^[0-9a-f-]{36}$/i.test(v));
   await ensureShiftStores();
   const storeIds = picked.length
@@ -75,9 +78,9 @@ async function saveShift(fd: FormData) {
   await sql.begin(async (tx) => {
     let shiftId = id;
     if (/^[0-9a-f-]{36}$/i.test(id)) {
-      await tx`update shifts set name = ${name}, start_time = ${start}, end_time = ${end}, break_minutes = ${brk}, active = ${active}, night_diff = ${nightDiff}, night_diff_rate = ${ndRate} where id = ${id}`;
+      await tx`update shifts set name = ${name}, start_time = ${start}, end_time = ${end}, break_minutes = ${brk}, active = ${active}, night_diff = ${nightDiff}, night_diff_rate = ${ndRate}, half_day = ${halfDay} where id = ${id}`;
     } else {
-      [{ id: shiftId }] = await tx<{ id: string }[]>`insert into shifts (name, start_time, end_time, break_minutes, night_diff, night_diff_rate) values (${name}, ${start}, ${end}, ${brk}, ${nightDiff}, ${ndRate}) returning id`;
+      [{ id: shiftId }] = await tx<{ id: string }[]>`insert into shifts (name, start_time, end_time, break_minutes, night_diff, night_diff_rate, half_day) values (${name}, ${start}, ${end}, ${brk}, ${nightDiff}, ${ndRate}, ${halfDay}) returning id`;
     }
     await tx`delete from shift_stores where shift_id = ${shiftId}`;
     if (storeIds.length) {
@@ -85,8 +88,27 @@ async function saveShift(fd: FormData) {
     }
   });
   revalidatePath("/schedule");
-  const nd = nightDiff ? ` Night differential ₱${ndRate.toFixed(2)}/hour.` : "";
+  const nd = (nightDiff ? ` Night differential ₱${ndRate.toFixed(2)}/hour.` : "") + (halfDay ? " Half-day rule on." : "");
   back(`Shift saved${storeIds.length ? ` for ${storeIds.length} store${storeIds.length === 1 ? "" : "s"}` : " for all stores"}.${nd} Changes apply to payroll computed from now on: recompute draft payrolls.`);
+}
+
+async function saveHalfDay(fd: FormData) {
+  "use server";
+  const me = await currentAccount();
+  if (!me) redirect("/login");
+  const late = Number(fd.get("half_day_late_minutes"));
+  const timeIn = String(fd.get("half_day_time_in") ?? "");
+  if (!Number.isInteger(late) || late < 1 || late > 720) back("Half-day rule: late minutes must be a whole number from 1 to 720.", true);
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(timeIn)) back("Half-day rule: enter the half-day time in.", true);
+  await saveHalfDayRule({ lateMinutes: late, timeIn }, me.id);
+  revalidatePath("/");
+  back(`Half-day rule saved: late more than ${late} minutes = half day from ${fmt12(timeIn)}. Recompute draft payrolls to apply it.`);
+}
+
+/** "13:00" → "1:00 PM". */
+function fmt12(t: string) {
+  const [h, m] = t.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
 
 async function saveAutoMatch(fd: FormData) {
@@ -110,9 +132,10 @@ export default async function Settings({ searchParams }: { searchParams: Promise
     select s.*, (select count(*)::int from employees e where e.store_id = s.id and e.active) as staff from stores s
     order by s.active desc, s.board_row nulls last, s.board_position nulls last, s.name`;
   await ensureShiftNightDiff();
-  const shifts = await sql<{ id: string; name: string; start_time: string; end_time: string; break_minutes: number; active: boolean; night_diff: boolean; night_diff_rate: string; staff: number }[]>`
+  const halfDayRule = await loadHalfDayRule();
+  const shifts = await sql<{ id: string; name: string; start_time: string; end_time: string; break_minutes: number; active: boolean; night_diff: boolean; night_diff_rate: string; half_day: boolean; staff: number }[]>`
     select sh.id, sh.name, to_char(sh.start_time, 'HH24:MI') as start_time, to_char(sh.end_time, 'HH24:MI') as end_time, sh.break_minutes, sh.active,
-           sh.night_diff, sh.night_diff_rate::text,
+           sh.night_diff, sh.night_diff_rate::text, sh.half_day,
            (select count(*)::int from employees e where e.shift_id = sh.id and e.active) as staff
     from shifts sh order by sh.active desc, sh.start_time`;
   const shiftStores = await loadShiftStores();
@@ -171,6 +194,9 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <input type="checkbox" name="night_diff" defaultChecked={s?.night_diff ?? false} />Night differential
       </label>
       <label className="mini" title="Night differential amount in pesos per whole hour">₱/hour<input name="night_diff_rate" type="number" min={0} step="0.01" defaultValue={s && Number(s.night_diff_rate) > 0 ? Number(s.night_diff_rate).toFixed(2) : ""} placeholder="0.00" className="xs" /></label>
+      <label className="mini nd-check" title={`Half-day rule (bottom of this box): late more than ${halfDayRule.lateMinutes} minutes = half day from ${fmt12(halfDayRule.timeIn)}, half the rate per day`}>
+        <input type="checkbox" name="half_day" defaultChecked={s?.half_day ?? false} />Half-day rule
+      </label>
       {s && <select name="active" defaultValue={s.active ? "1" : "0"} aria-label="Status"><option value="1">In use</option><option value="0">Retired</option></select>}
       <button type="submit" className={s ? "secondary" : ""}>{s ? "Save" : "Add shift"}</button>
       {s && <span className="muted">{s.staff} staff</span>}
@@ -203,6 +229,24 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         {shifts.map((s) => shiftRow(s))}
         <h3>New shift</h3>
         {shiftRow()}
+        <h3>Half-day rule</h3>
+        <form action={saveHalfDay} className="stack-sm">
+          <p className="muted">Applies only to shifts with <b>Half-day rule</b> ticked above (tick it, then press that shift&apos;s Save).</p>
+          <ol className="half-day-rules">
+            <li>Any late more than{" "}
+              <input name="half_day_late_minutes" type="number" min={1} max={720} step={1} defaultValue={halfDayRule.lateMinutes} className="xs" aria-label="Late minutes for a half day" required />
+              {" "}minutes (from the shift start) is a half day of work.</li>
+            <li>Half-day time in is{" "}
+              <input name="half_day_time_in" type="time" defaultValue={halfDayRule.timeIn} aria-label="Half-day time in" required />.
+              The half day ends at the shift&apos;s normal end time.</li>
+            <li>A half day gets half of the rate per day.</li>
+          </ol>
+          <p className="muted">Late, undertime and overtime still count against the half-day schedule: with a 1:00 PM half-day time in,
+            a time in at 1:20 PM is 20 minutes late (the store&apos;s grace minutes still apply), leaving before the shift end is undertime,
+            and time after it is overtime. A half day counts as 0.5 day worked. The rule is skipped on a shift whose hours don&apos;t
+            include the half-day time in (for example a night shift).</p>
+          <div><button type="submit">Save rule</button></div>
+        </form>
       </section>
       <section className="card stack">
         <h2>Shift changes on the day</h2>

@@ -1,5 +1,5 @@
 // Live "who is on duty" status for the dashboard. Pure logic; data comes from src/lib/queries.ts.
-import { dropRepeatPunches, manilaDate, matchShift, pickInOut, punchesForShift, shiftBounds, type PunchMarks, type Shift } from "./attendance";
+import { dropRepeatPunches, halfDayStart, manilaDate, matchShift, pickInOut, punchesForShift, shiftBounds, type PunchMarks, type Shift } from "./attendance";
 
 export type LiveStatus = "on_duty" | "clocked_out" | "late_not_in" | "absent" | "scheduled" | "day_off";
 
@@ -99,7 +99,9 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
   }
   // in, (break out, break in,) ... out; a marked time in / time out wins over the order.
   const { timeIn, timeOut, onDuty } = dutyFrom(ps, e.marks);
-  const lateRaw = timeIn ? Math.max(0, Math.floor((timeIn.getTime() - start.getTime()) / MIN)) : 0;
+  // Half-day rule: very late = half day, late counted from the half-day time in (e.g. 1 PM).
+  const dayStart = halfDayStart(date, shift, timeIn) ?? start;
+  const lateRaw = timeIn ? Math.max(0, Math.floor((timeIn.getTime() - dayStart.getTime()) / MIN)) : 0;
   const lateMinutes = lateRaw > graceMinutes ? lateRaw : 0;
   return {
     ...base,

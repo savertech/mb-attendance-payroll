@@ -6,6 +6,7 @@ import { computeDay, manilaDate, matchShift, type Shift } from "./attendance";
 import { ensurePunchDirection, marksFrom } from "./punch-direction";
 import { loadActiveShifts, loadAutoMatchShift } from "./attendance-settings";
 import { ensureShiftNightDiff, nightDiffRateOf } from "./shift-night-diff";
+import { ensureHalfDay, halfDayOf, loadHalfDayRule } from "./half-day";
 import { loadHolidayDecisions } from "./holiday-pay";
 import { computePayroll, effectiveHoursPerDay, type DayType, type PayDay } from "./payroll";
 import { datesBetween, dayOfWeek } from "./periods";
@@ -113,17 +114,18 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
   await ensureOvertimeRates();
   await ensurePunchDirection();
   await ensureShiftNightDiff();
-  const [lateRates, utRates] = await Promise.all([loadLateRates(), loadUndertimeRates()]);
+  await ensureHalfDay();
+  const [lateRates, utRates, halfDayRule] = await Promise.all([loadLateRates(), loadUndertimeRates(), loadHalfDayRule()]);
   const emps = await sql<{
     id: string; store_id: string; rest_days: number[]; rate_type: "hourly" | "daily"; rate: string;
     hours_per_day: string; minimum_wage_earner: boolean; start_time: string | null; end_time: string | null;
     break_minutes: number | null; grace_minutes: number; min_overtime_minutes: number; shift_name: string | null; separated_on: string | null;
-    night_diff: boolean | null; night_diff_rate: string | null;
+    night_diff: boolean | null; night_diff_rate: string | null; half_day: boolean | null;
     ot_unit: "hour" | "30min" | null; ot_amount: string | null;
   }[]>`
     select e.id, case when e.active then null else e.separated_on::text end as separated_on, e.store_id, e.rest_days, e.rate_type, e.rate::text, e.hours_per_day::text, e.minimum_wage_earner, s.name as shift_name,
            s.start_time::text, s.end_time::text, s.break_minutes, st.grace_minutes, st.min_overtime_minutes,
-           s.night_diff, s.night_diff_rate::text,
+           s.night_diff, s.night_diff_rate::text, s.half_day,
            -- Overtime rate: linked to their Rate type, or on their profile for a custom amount (Settings → Rates).
            eo.unit as ot_unit, eo.amount::text as ot_amount
     from employees e join stores st on st.id = e.store_id left join shifts s on s.id = e.shift_id
@@ -137,8 +139,8 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
     sql<{ employee_id: string; punched_at: Date; direction: string | null }[]>`
       select employee_id, punched_at, direction from punches
       where employee_id = any(${ids}::uuid[]) and punched_at between ${new Date(from)} and ${new Date(to)}`,
-    sql<{ employee_id: string; work_date: string; shift_name: string | null; start_time: string | null; end_time: string | null; break_minutes: number | null; night_diff: boolean | null; night_diff_rate: string | null }[]>`
-      select o.employee_id, o.work_date::text, s.name as shift_name, s.start_time::text, s.end_time::text, s.break_minutes, s.night_diff, s.night_diff_rate::text
+    sql<{ employee_id: string; work_date: string; shift_name: string | null; start_time: string | null; end_time: string | null; break_minutes: number | null; night_diff: boolean | null; night_diff_rate: string | null; half_day: boolean | null }[]>`
+      select o.employee_id, o.work_date::text, s.name as shift_name, s.start_time::text, s.end_time::text, s.break_minutes, s.night_diff, s.night_diff_rate::text, s.half_day
       from schedule_overrides o left join shifts s on s.id = o.shift_id
       where o.work_date between ${period.period_start} and ${period.period_end}`,
     sql<{ employee_id: string; work_date: string; minutes: number }[]>`
@@ -170,7 +172,7 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
     scheduled_minutes: d.scheduledMinutes, regular_minutes: d.regularMinutes, late_minutes: d.lateMinutes,
     undertime_minutes: d.undertimeMinutes, overtime_claimable_minutes: d.overtimeClaimableMinutes,
     overtime_approved_minutes: d.overtimeApprovedMinutes, night_diff_minutes: d.nightDiffMinutes,
-    overtime_night_diff_minutes: d.overtimeNightDiffMinutes,
+    overtime_night_diff_minutes: d.overtimeNightDiffMinutes, half_day: d.halfDay,
   });
   const by = <T extends { employee_id: string }>(rows: readonly T[]) => {
     const m = new Map<string, T[]>();
@@ -211,6 +213,8 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
       shift.name = (ov?.start_time ? ov.shift_name : e.shift_name) ?? undefined;
       // Night differential only when that shift has it ticked (Settings → Stores & Shifts), at its ₱ per hour.
       shift.nightDiffPerHour = ov?.start_time ? nightDiffRateOf(ov.night_diff, ov.night_diff_rate) : nightDiffRateOf(e.night_diff, e.night_diff_rate);
+      // Half-day rule only when that shift has it ticked (Settings → Stores & Shifts).
+      shift.halfDay = halfDayOf(ov?.start_time ? ov.half_day : e.half_day, halfDayRule);
       // Worked a different shift than scheduled (e.g. Closing instead of Opening): count it against that shift when the
       // setting is on, and always list it on the payroll page.
       if (!off && activeShifts.length) {
@@ -277,7 +281,7 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
       cash_advance_total: pay.cashAdvanceDeductions.reduce((a, c) => a + c.amount, 0),
       other_deductions_total: pay.otherDeductions.reduce((a, c) => a + c.amount, 0),
       total_deductions: pay.totalDeductions, net_pay: pay.netPay,
-      details: { cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings, scheduleNotes, holidayNotes, days: pay.days, ...(lateRate ? { lateRatePerMinute: lateRate } : {}), ...(utRate ? { undertimeRate: utRate } : {}), ...(pay.nightDiffHours ? { nightDiffHours: pay.nightDiffHours } : {}) },
+      details: { cashAdvances: pay.cashAdvanceDeductions, otherDeductions: pay.otherDeductions, warnings: pay.warnings, scheduleNotes, holidayNotes, days: pay.days, ...(lateRate ? { lateRatePerMinute: lateRate } : {}), ...(utRate ? { undertimeRate: utRate } : {}), ...(pay.nightDiffHours ? { nightDiffHours: pay.nightDiffHours } : {}), ...(pay.halfDays ? { halfDays: pay.halfDays } : {}) },
     });
   }
   return { dayRows, itemRows, warnings };
@@ -294,7 +298,7 @@ async function upsertDays(tx: Tx, rows: Record<string, unknown>[]) {
       scheduled_minutes = excluded.scheduled_minutes, regular_minutes = excluded.regular_minutes, late_minutes = excluded.late_minutes,
       undertime_minutes = excluded.undertime_minutes, overtime_claimable_minutes = excluded.overtime_claimable_minutes,
       overtime_approved_minutes = excluded.overtime_approved_minutes, night_diff_minutes = excluded.night_diff_minutes,
-      overtime_night_diff_minutes = excluded.overtime_night_diff_minutes, computed_at = now()`;
+      overtime_night_diff_minutes = excluded.overtime_night_diff_minutes, half_day = excluded.half_day, computed_at = now()`;
 }
 
 /** Lock a period and apply cash advance installments to balances. */

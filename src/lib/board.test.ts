@@ -61,4 +61,22 @@ describe("liveStatus", () => {
     // Not closed yet: still on duty overnight, and a time in today after it still counts.
     expect(liveStatus(emp({ ...e, punches: [t("14:57"), t("01:05", 1), t("14:58", 1)] }), t("15:30", 1)).status).toBe("on_duty");
   });
+  it("still on duty after midnight with no shift or a day shift, until the time out", () => {
+    // No shift either day: in 3:53 PM, not out yet at 12:30 AM.
+    const n = emp({ shift: null, punches: [t("15:53")] });
+    expect(liveStatus(n, t("00:30", 1))).toMatchObject({ status: "on_duty", businessDate: "2026-12-01", shiftLabel: "No shift" });
+    // Out at 1:05 AM: clocked out, and that punch is not a new time in.
+    const out = emp({ shift: null, punches: [t("15:53"), t("01:05", 1)] });
+    expect(liveStatus(out, t("02:00", 1))).toMatchObject({ status: "clocked_out", businessDate: "2026-12-01" });
+    expect(liveStatus(out, t("10:00", 1)).status).not.toBe("on_duty");
+    // Clocked in again the next afternoon: a new day, on duty.
+    expect(liveStatus(emp({ shift: null, punches: [t("15:53"), t("01:05", 1), t("15:50", 1)] }), t("16:00", 1))).toMatchObject({ status: "on_duty", businessDate: "2026-12-02" });
+    // Forgot to clock out: after 16 hours it no longer shows as on duty.
+    expect(liveStatus(n, t("09:00", 1)).status).toBe("day_off");
+    // Day shift 1 PM-10 PM working past midnight.
+    const day = emp({ shift: { start: "13:00", end: "22:00", breakMinutes: 60 }, restDays: [3], punches: [t("12:55")] });
+    expect(liveStatus(day, t("00:30", 1))).toMatchObject({ status: "on_duty", businessDate: "2026-12-01" });
+    const dayOut = emp({ ...day, punches: [t("12:55"), t("00:45", 1)] });
+    expect(liveStatus(dayOut, t("02:00", 1)).status).toBe("day_off"); // Dec 2 is a rest day; the 12:45 AM out is not a time in
+  });
 });

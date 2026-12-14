@@ -32,7 +32,8 @@ const hhmm = (t: string) => t.slice(0, 5);
 export async function loadBoard(now = new Date(), storeId?: string) {
   await Promise.all([ensurePunchStore(), ensureStoreBoardOrder(), ensurePunchDirection(), ensureHalfDay()]);
   const today = manilaDate(now);
-  const since = new Date(now.getTime() - 36 * 3600_000);
+  // From the start of yesterday (Manila), so a shift or open day that began yesterday is seen whole.
+  const since = new Date(now.getTime() - 48 * 3600_000);
   // Every query at once: each is a round trip to Supabase, so running them one after another made the dashboard slow.
   // Punches and roster filter by the same active employees through a subquery instead of waiting for the employee list.
   const activeIds = sql`select id from employees where active ${storeId ? sql`and store_id = ${storeId}` : sql``}`;

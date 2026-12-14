@@ -36,6 +36,8 @@ export interface BoardRow {
 }
 
 const MIN = 60_000;
+/** How long a day with no shift can stay open (clocked in, no time out) before it is treated as a missed time out. */
+const OPEN_DAY_HOURS = 16;
 
 /** Time in / out and whether still at work from sorted punches. A marked time out ends the day; otherwise odd = on duty. */
 function dutyFrom(ps: Date[], marks?: PunchMarks) {
@@ -62,22 +64,44 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
   const today = manilaDate(now);
   const base = { id: e.id, name: e.name, storeId: e.storeId, timeIn: null, timeOut: null, lateMinutes: 0 };
 
-  // An overnight shift that started yesterday may still be running.
+  // Yesterday's work may still be running past midnight, or may have ended with a time out after midnight.
   let date = today;
   let shift = shiftOn(e, today);
-  let punches = e.punches;
+  const past = e.punches.filter((p) => p <= now);
+  let punches = past;
   const y = addDays(today, -1);
   const ys = shiftOn(e, y);
-  if (ys && ys.end <= ys.start) {
+  if (ys) {
     const yb = shiftBounds(y, ys);
-    const yPunches = punchesForShift(y, ys, e.punches, e.marks);
-    if (now.getTime() <= yb.end.getTime() + 8 * 60 * MIN && yPunches.length > 0) {
+    const from = yb.start.getTime() - 4 * 60 * MIN, to = yb.end.getTime() + 8 * 60 * MIN;
+    const yPunches = punchesForShift(y, ys, past, e.marks);
+    const overnight = ys.end <= ys.start;
+    // An overnight shift stays on the board until 8 hours after it ends; any other shift only while still clocked in.
+    if (yPunches.length > 0 && now.getTime() <= to && (overnight || dutyFrom(yPunches, e.marks).onDuty)) {
       date = y;
       shift = ys;
     } else if (yPunches.length > 0) {
-      // Yesterday's overnight shift is over: its after-midnight time out belongs to yesterday, not to a new day today.
-      const from = yb.start.getTime() - 4 * 60 * MIN, to = yb.end.getTime() + 8 * 60 * MIN;
-      punches = e.punches.filter((p) => p.getTime() < from || p.getTime() > to);
+      // Yesterday's shift is over: its after-midnight time out belongs to yesterday, not to a new day today.
+      punches = past.filter((p) => p.getTime() < from || p.getTime() > to);
+    }
+  } else {
+    // No shift yesterday: someone who clocked in yesterday and hasn't clocked out is still at work after midnight,
+    // and their first punch after midnight (within 16 hours of the time in) is that time out, not a new day.
+    const yp = dropRepeatPunches(past.filter((p) => manilaDate(p) === y), undefined, e.marks);
+    if (yp.length > 0 && dutyFrom(yp, e.marks).onDuty) {
+      const timeIn = dutyFrom(yp, e.marks).timeIn ?? yp[0];
+      const until = timeIn.getTime() + OPEN_DAY_HOURS * 60 * MIN;
+      const inSession = (p: Date) => manilaDate(p) === y || (manilaDate(p) === today && p.getTime() <= until);
+      const session = dropRepeatPunches(past.filter(inSession), undefined, e.marks);
+      const d = dutyFrom(session, e.marks);
+      if (now.getTime() <= until && (d.onDuty || !shift)) {
+        const rest = past.filter((p) => manilaDate(p) === today && !inSession(p));
+        if (d.onDuty || rest.length === 0) {
+          const label = e.shift || e.schedule?.[y] === null ? "Day off" : "No shift";
+          return { ...base, shiftName: null, status: d.onDuty ? "on_duty" : "clocked_out", businessDate: y, shiftLabel: label, timeIn: d.timeIn, timeOut: d.timeOut };
+        }
+      }
+      if (!d.onDuty) punches = past.filter((p) => !inSession(p));
     }
   }
   if (!shift) {
@@ -88,12 +112,12 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
     const { timeIn, timeOut, onDuty } = dutyFrom(ps, e.marks);
     return { ...base, shiftName: null, status: onDuty ? "on_duty" : "clocked_out", businessDate: today, shiftLabel: offLabel, timeIn, timeOut };
   }
-  if (e.autoShifts?.length) shift = matchShift(date, shift, e.autoShifts, punches.filter((p) => p <= now), e.marks).shift;
+  if (e.autoShifts?.length) shift = matchShift(date, shift, e.autoShifts, punches, e.marks).shift;
   const label = `${shift.start}–${shift.end}`;
   const shiftName = shift.name ?? null;
 
   const { start, end } = shiftBounds(date, shift);
-  const ps = punchesForShift(date, shift, punches.filter((p) => p <= now), e.marks).sort((a, b) => a.getTime() - b.getTime());
+  const ps = punchesForShift(date, shift, punches, e.marks).sort((a, b) => a.getTime() - b.getTime());
   if (ps.length === 0) {
     const late = Math.floor((now.getTime() - start.getTime()) / MIN);
     if (now > end) return { ...base, shiftName, status: "absent", businessDate: date, shiftLabel: label };

@@ -54,7 +54,7 @@ export async function loadBoard(now = new Date(), storeId?: string) {
     sql<{ employee_id: string; work_date: string; start_time: string | null; end_time: string | null; break_minutes: number | null; shift_name: string | null; half_day: boolean | null }[]>`
       select o.employee_id, o.work_date::text, s.start_time::text, s.end_time::text, s.break_minutes, s.name as shift_name, s.half_day
       from schedule_overrides o left join shifts s on s.id = o.shift_id
-      where o.employee_id in (${activeIds}) and o.work_date between ${today}::date - 1 and ${today}::date`,
+      where o.employee_id in (${activeIds}) and o.work_date between ${today}::date - 2 and ${today}::date`,
     autoMatchCandidates(),
     loadHalfDayRule(),
   ]);

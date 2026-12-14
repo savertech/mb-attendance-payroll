@@ -79,4 +79,14 @@ describe("liveStatus", () => {
     const dayOut = emp({ ...day, punches: [t("12:55"), t("00:45", 1)] });
     expect(liveStatus(dayOut, t("02:00", 1)).status).toBe("day_off"); // Dec 2 is a rest day; the 12:45 AM out is not a time in
   });
+  it("no shift yesterday: the day before's overnight time out doesn't hide today's open time in", () => {
+    // Floater 6 PM-4 AM on Nov 30, no Schedule on Dec 1, Floater again Dec 2; in 6:12 PM, out 4:19 AM Dec 1, in 6:04 PM Dec 1.
+    const floater = { start: "18:00", end: "04:00", breakMinutes: 60 };
+    const e = emp({
+      shift: null, restDays: [0],
+      schedule: { "2026-11-30": floater, "2026-12-02": floater },
+      punches: [t("18:12", -1), t("04:19"), t("18:04")],
+    });
+    expect(liveStatus(e, t("00:57", 1))).toMatchObject({ status: "on_duty", businessDate: "2026-12-01", shiftLabel: "No shift" });
+  });
 });

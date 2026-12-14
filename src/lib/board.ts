@@ -87,11 +87,15 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
   } else {
     // No shift yesterday: someone who clocked in yesterday and hasn't clocked out is still at work after midnight,
     // and their first punch after midnight (within 16 hours of the time in) is that time out, not a new day.
-    const yp = dropRepeatPunches(past.filter((p) => manilaDate(p) === y), undefined, e.marks);
+    // Leave out the after-midnight time out of the day before's shift (e.g. an overnight shift ending 4 AM yesterday).
+    const yy = addDays(today, -2);
+    const yys = shiftOn(e, yy);
+    const yyEnd = yys ? shiftBounds(yy, yys).end.getTime() + 8 * 60 * MIN : -Infinity;
+    const yp = dropRepeatPunches(past.filter((p) => manilaDate(p) === y && p.getTime() > yyEnd), undefined, e.marks);
     if (yp.length > 0 && dutyFrom(yp, e.marks).onDuty) {
       const timeIn = dutyFrom(yp, e.marks).timeIn ?? yp[0];
       const until = timeIn.getTime() + OPEN_DAY_HOURS * 60 * MIN;
-      const inSession = (p: Date) => manilaDate(p) === y || (manilaDate(p) === today && p.getTime() <= until);
+      const inSession = (p: Date) => (manilaDate(p) === y && p.getTime() > yyEnd) || (manilaDate(p) === today && p.getTime() <= until);
       const session = dropRepeatPunches(past.filter(inSession), undefined, e.marks);
       const d = dutyFrom(session, e.marks);
       if (now.getTime() <= until && (d.onDuty || !shift)) {

@@ -1,6 +1,7 @@
 // Attendance options (Settings → Stores & shifts). Off until someone turns them on.
 import { sql } from "./db";
 import { ensureShiftNightDiff, nightDiffRateOf } from "./shift-night-diff";
+import { halfDayOf, loadHalfDayRule } from "./half-day";
 import type { Shift } from "./attendance";
 
 const CREATE = `
@@ -38,10 +39,11 @@ export async function autoMatchCandidates(): Promise<Shift[]> {
 /** All shifts in use, for matching punches to a shift. */
 export async function loadActiveShifts(): Promise<Shift[]> {
   await ensureShiftNightDiff();
-  const rows = await sql<{ name: string; start_time: string; end_time: string; break_minutes: number; night_diff: boolean; night_diff_rate: string }[]>`
+  const rule = await loadHalfDayRule();
+  const rows = await sql<{ name: string; start_time: string; end_time: string; break_minutes: number; night_diff: boolean; night_diff_rate: string; half_day: boolean }[]>`
     select name, to_char(start_time, 'HH24:MI') as start_time, to_char(end_time, 'HH24:MI') as end_time, break_minutes,
-           night_diff, night_diff_rate::text
+           night_diff, night_diff_rate::text, half_day
     from shifts where active order by start_time`;
   return rows.map((r) => ({ name: r.name, start: r.start_time, end: r.end_time, breakMinutes: r.break_minutes,
-    nightDiffPerHour: nightDiffRateOf(r.night_diff, r.night_diff_rate) }));
+    nightDiffPerHour: nightDiffRateOf(r.night_diff, r.night_diff_rate), halfDay: halfDayOf(r.half_day, rule) }));
 }

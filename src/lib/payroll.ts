@@ -27,6 +27,8 @@ export interface DayPay {
   nightDiff: number;
   /** Whole night hours paid that day (night differential). */
   nightDiffHours?: number;
+  /** Half day (half-day rule): basic is half the day's pay. */
+  halfDay?: boolean;
   gross: number;
 }
 
@@ -112,6 +114,8 @@ export interface PayrollResult {
   nightDiffPay: number;
   /** Whole night hours paid in the cutoff. */
   nightDiffHours: number;
+  /** Days paid as half days (half-day rule); each counts 0.5 in daysPresent. */
+  halfDays: number;
   grossPay: number;
   sss: Contribution;
   philhealth: Contribution;
@@ -153,13 +157,14 @@ export function computePayroll(
   let basic = 0, lateUt = 0, premium = 0, holiday = 0, ot = 0, nd = 0;
 
   const dayPays: DayPay[] = [];
-  let ndHours = 0;
+  let ndHours = 0, halfDays = 0;
   const addDay = (date: string, x: Omit<DayPay, "date" | "gross">) => {
     const gross = x.basic - x.lateUt + x.premium + x.holiday + x.overtime + x.nightDiff;
     if (x.basic || x.holiday || x.overtime) {
       dayPays.push({
         date, basic: r2(x.basic), lateUt: r2(x.lateUt), premium: r2(x.premium), holiday: r2(x.holiday),
-        overtime: r2(x.overtime), nightDiff: r2(x.nightDiff), ...(x.nightDiffHours ? { nightDiffHours: x.nightDiffHours } : {}), gross: r2(gross),
+        overtime: r2(x.overtime), nightDiff: r2(x.nightDiff), ...(x.nightDiffHours ? { nightDiffHours: x.nightDiffHours } : {}),
+        ...(x.halfDay ? { halfDay: true } : {}), gross: r2(gross),
       });
     }
   };
@@ -186,19 +191,22 @@ export function computePayroll(
     // A daily rate pays one full shift, however long the shift is (e.g. 9 paid hours still earns the daily rate).
     // Late, undertime, premium and night diff are worked out per minute of that shift. Hourly rates pay per paid minute.
     const perMin = emp.rateType === "daily" && d.scheduledMinutes > 0 ? emp.rate / d.scheduledMinutes : hourlyPerMin;
-    daysPresent++;
+    daysPresent += d.halfDay ? 0.5 : 1; // a half day counts as half a day worked
+    if (d.halfDay) halfDays++;
     regMin += d.regularMinutes;
     late += d.lateMinutes;
     ut += d.undertimeMinutes;
     otMin += d.overtimeApprovedMinutes;
-    const dayBasic = emp.rateType === "daily" ? emp.rate : d.scheduledMinutes * perMin; // a daily rate is paid per day, never per hour
+    // A daily rate is paid per day, never per hour. A half day (half-day rule) pays half the day's pay (owner's rule, Dec 14 2026);
+    // late and undertime are still taken at the same per-minute rate, counted against the half-day schedule.
+    const dayBasic = (emp.rateType === "daily" ? emp.rate : d.scheduledMinutes * perMin) * (d.halfDay ? 0.5 : 1);
     // Late and undertime: the store's Late / Undertime Rate Deduction per minute when it has one, else the pay formula.
     // A day's late + undertime never takes more than that day's basic pay.
     const lateRate = emp.lateRatePerMinute && emp.lateRatePerMinute > 0 ? emp.lateRatePerMinute : null;
     const utRate = emp.undertimeRatePerMinute && emp.undertimeRatePerMinute > 0 ? emp.undertimeRatePerMinute : null;
     const lateUtDay = lateRate || utRate
       ? Math.min(dayBasic, d.lateMinutes * (lateRate ?? perMin) + d.undertimeMinutes * (utRate ?? perMin))
-      : Math.min(d.scheduledMinutes, d.lateMinutes + d.undertimeMinutes) * perMin;
+      : Math.min(dayBasic, Math.min(d.scheduledMinutes, d.lateMinutes + d.undertimeMinutes) * perMin);
     const x = {
       basic: dayBasic,
       lateUt: lateUtDay,
@@ -209,6 +217,7 @@ export function computePayroll(
       // under 60 minutes pays nothing. Regular hours only; overtime is paid at the flat overtime rate (owner's rule, Dec 13 2026).
       nightDiff: nightDiffFor(d.nightDiffMinutes, day.nightDiffPerHour),
       nightDiffHours: nightDiffHoursFor(d.nightDiffMinutes, day.nightDiffPerHour),
+      halfDay: d.halfDay,
     };
     basic += x.basic; lateUt += x.lateUt; premium += x.premium; holiday += x.holiday; ot += x.overtime; nd += x.nightDiff; ndHours += x.nightDiffHours;
     addDay(d.date, x);
@@ -258,6 +267,7 @@ export function computePayroll(
     overtimePay: ot,
     nightDiffPay: nd,
     nightDiffHours: ndHours,
+    halfDays,
     grossPay: gross,
     sss: s,
     philhealth: p,

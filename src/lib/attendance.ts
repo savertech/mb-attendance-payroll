@@ -10,6 +10,14 @@ export interface Shift {
   name?: string; // display name, e.g. "Opening"
   /** ₱ per night hour (10 PM-6 AM) when the shift has Night differential ticked (Settings → Stores & Shifts). None = no night differential. */
   nightDiffPerHour?: number | null;
+  /** Half-day rule when the shift has it ticked (Settings → Stores & Shifts). None = no half days on this shift. */
+  halfDay?: HalfDayRule | null;
+}
+
+/** Half-day rule: arriving more than lateMinutes after the shift start makes it a half day that starts at timeIn ("HH:MM"). */
+export interface HalfDayRule {
+  lateMinutes: number;
+  timeIn: string;
 }
 
 export interface AttendanceRules {
@@ -34,6 +42,8 @@ export interface DayResult {
   overtimeApprovedMinutes: number;
   nightDiffMinutes: number; // regular minutes between 22:00 and 06:00
   overtimeNightDiffMinutes: number; // approved OT minutes between 22:00 and 06:00
+  /** Half day (half-day rule): late, undertime and regular minutes are counted from the half-day time in to the shift end. */
+  halfDay: boolean;
 }
 
 /** Convert a Manila local date + time to a UTC Date. */
@@ -124,6 +134,21 @@ export function nightMinutes(a: Date, b: Date): number {
   return total;
 }
 
+/**
+ * Start of the half-day schedule when the half-day rule applies to this time in: the shift has the rule ticked, the
+ * time in is more than rule.lateMinutes after the shift start (before grace), and the half-day time in falls inside the
+ * shift. Null = a normal day.
+ */
+export function halfDayStart(date: string, shift: Shift, timeIn: Date | null): Date | null {
+  const rule = shift.halfDay;
+  if (!rule || !timeIn) return null;
+  const { start, end } = shiftBounds(date, shift);
+  if (minutes(start, timeIn) <= rule.lateMinutes) return null;
+  let hs = manilaTime(date, rule.timeIn);
+  if (hs <= start) hs = manilaTime(date, rule.timeIn, 1);
+  return hs < end ? hs : null;
+}
+
 export function computeDay(
   date: string,
   shift: Shift,
@@ -147,6 +172,7 @@ export function computeDay(
     overtimeApprovedMinutes: 0,
     nightDiffMinutes: 0,
     overtimeNightDiffMinutes: 0,
+    halfDay: false,
   };
   const sorted = punchesForShift(date, shift, punches, marks).sort((x, y) => x.getTime() - y.getTime());
   if (sorted.length === 0) return base;
@@ -155,16 +181,21 @@ export function computeDay(
   const { timeIn, timeOut } = pickInOut(sorted, marks);
   if (!timeIn || !timeOut) return { ...base, status: "incomplete", timeIn, timeOut };
 
-  const lateRaw = Math.max(0, minutes(start, timeIn));
+  // Half-day rule: very late = half day from the half-day time in (e.g. 1 PM) to the shift end, no break. Late (after grace),
+  // undertime and overtime are then counted against that half-day schedule (owner's rule, Dec 14 2026).
+  const hs = halfDayStart(date, shift, timeIn);
+  const dayStart = hs ?? start;
+  const dayMinutes = hs ? minutes(hs, end) : scheduledMinutes;
+  const lateRaw = Math.max(0, minutes(dayStart, timeIn));
   const lateMinutes = lateRaw > rules.graceMinutes ? lateRaw : 0;
   const undertimeMinutes = Math.max(0, minutes(timeOut, end));
-  const regularMinutes = Math.max(0, scheduledMinutes - lateMinutes - undertimeMinutes);
+  const regularMinutes = Math.max(0, dayMinutes - lateMinutes - undertimeMinutes);
 
   let overtimeClaimableMinutes = Math.max(0, minutes(end, timeOut));
   if (overtimeClaimableMinutes < rules.minOvertimeMinutes) overtimeClaimableMinutes = 0;
   const overtimeApprovedMinutes = Math.min(overtimeClaimableMinutes, Math.max(0, approvedOvertimeMinutes));
 
-  const paidStart = lateMinutes > 0 ? timeIn : start;
+  const paidStart = lateMinutes > 0 ? timeIn : dayStart;
   const paidEnd = timeOut < end ? timeOut : end;
   // Night diff on the paid span, minus the break if the break is assumed mid-shift (not tracked).
   const nightDiffMinutes = Math.min(regularMinutes, nightMinutes(paidStart, paidEnd));
@@ -183,6 +214,7 @@ export function computeDay(
     overtimeApprovedMinutes,
     nightDiffMinutes,
     overtimeNightDiffMinutes,
+    halfDay: hs !== null,
   };
 }
 

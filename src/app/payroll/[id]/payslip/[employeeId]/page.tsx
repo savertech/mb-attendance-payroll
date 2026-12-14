@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { sql } from "@/lib/db";
+import { ensureHalfDay } from "@/lib/half-day";
 import { peso } from "../../../../format";
 import type { DayPay } from "@/lib/payroll";
 import { PrintButton } from "./print-button";
@@ -27,13 +28,14 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
     join payroll_periods p on p.id = i.period_id
     where i.period_id = ${id} and i.employee_id = ${employeeId}`;
   if (!i) notFound();
-  const days = await sql<{ work_date: string; status: string; time_in: Date | null; time_out: Date | null; regular_minutes: number; late_minutes: number; undertime_minutes: number; overtime_approved_minutes: number }[]>`
-    select work_date::text, status, time_in, time_out, regular_minutes, late_minutes, undertime_minutes, overtime_approved_minutes
+  await ensureHalfDay();
+  const days = await sql<{ work_date: string; status: string; half_day: boolean; time_in: Date | null; time_out: Date | null; regular_minutes: number; late_minutes: number; undertime_minutes: number; overtime_approved_minutes: number }[]>`
+    select work_date::text, status, half_day, time_in, time_out, regular_minutes, late_minutes, undertime_minutes, overtime_approved_minutes
     from attendance_days
     where employee_id = ${employeeId} and work_date between ${i.period_start}::date and ${i.period_end}::date
     order by work_date`;
   const sumDays = (k: "regular_minutes" | "late_minutes" | "undertime_minutes" | "overtime_approved_minutes") => days.reduce((a, d) => a + d[k], 0);
-  const details = i.details as unknown as { otherDeductions?: { label: string; amount: number; remarks?: string }[]; days?: DayPay[]; lateRatePerMinute?: number; nightDiffHours?: number; undertimeRate?: { unit: "minute" | "hour"; amount: number } };
+  const details = i.details as unknown as { otherDeductions?: { label: string; amount: number; remarks?: string }[]; days?: DayPay[]; halfDays?: number; lateRatePerMinute?: number; nightDiffHours?: number; undertimeRate?: { unit: "minute" | "hour"; amount: number } };
   // Per-day gross pay, saved when the payroll was computed. Older payrolls don't have it until recomputed.
   const dayPay = details.days ? new Map(details.days.map((d) => [d.date, d])) : null;
   const payCell = (date: string) => {
@@ -45,7 +47,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
     return (
       <td className="num day-pay">
         <b>{peso(x.gross)}</b>
-        {part("Basic", x.basic)}
+        {part(x.halfDay ? "Basic (half day)" : "Basic", x.basic)}
         {part("Late/UT", x.lateUt, true)}
         {part("Premium", x.premium)}
         {part("Holiday", x.holiday)}
@@ -60,7 +62,8 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
   const daily = i.rate_type === "daily";
   // Daily-rate employees are paid per day: show basic pay as days x daily rate (when it still matches the saved amount).
   const basicNote = daily && Math.abs(n("days_present") * n("rate") - n("basic_pay")) < 0.01
-    ? `${n("days_present")} day${n("days_present") === 1 ? "" : "s"} × ${peso(n("rate"))}` : undefined;
+    ? `${n("days_present")} day${n("days_present") === 1 ? "" : "s"} × ${peso(n("rate"))}${details.halfDays ? ` (incl. ${details.halfDays} half day${details.halfDays === 1 ? "" : "s"} = 0.5 day each)` : ""}`
+    : details.halfDays ? `incl. ${details.halfDays} half day${details.halfDays === 1 ? "" : "s"} at half pay` : undefined;
   const lateMin = n("late_minutes") + n("undertime_minutes");
   const perMinFormula = daily ? "(daily rate ÷ paid minutes of the shift)" : "(hourly rate ÷ 60)";
   // With a Late Rate Deduction for the store (Settings → Rates), late is a fixed peso amount per minute; undertime keeps the formula.
@@ -144,7 +147,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
                 {days.map((d) => (
                   <tr key={d.work_date} className={`tr-${d.status}`}>
                     <td>{fmtDay(d.work_date)}</td>
-                    <td>{STATUS[d.status] ?? d.status}</td>
+                    <td>{d.status === "present" && d.half_day ? "Half day" : (STATUS[d.status] ?? d.status)}</td>
                     <td>{d.time_in ? <PunchTime at={new Date(d.time_in)} day={d.work_date} /> : "—"}</td>
                     <td>{d.time_out ? <PunchTime at={new Date(d.time_out)} day={d.work_date} /> : "—"}</td>
                     <td className="num">{hm(d.regular_minutes)}</td>
@@ -157,7 +160,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
               </tbody>
               <tfoot>
                 <tr>
-                  <td colSpan={4}>Total · {days.filter((d) => d.status === "present" || d.status === "incomplete").length} days worked</td>
+                  <td colSpan={4}>Total · {days.filter((d) => d.status === "present" || d.status === "incomplete").reduce((a, d) => a + (d.half_day ? 0.5 : 1), 0)} days worked</td>
                   <td className="num">{hm(sumDays("regular_minutes"))}</td>
                   <td className="num">{sumDays("late_minutes") ? `${sumDays("late_minutes")}m` : "—"}</td>
                   <td className="num">{sumDays("undertime_minutes") ? `${sumDays("undertime_minutes")}m` : "—"}</td>

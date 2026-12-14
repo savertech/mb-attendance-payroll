@@ -69,7 +69,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
                       <td>{r.shiftName ? `${r.shiftName} ` : ""}{shift12(r.shiftLabel)}</td>
                       <td>{r.timeIn ? fmtTime(r.timeIn) : "—"}</td>
                       <td>{r.timeOut ? fmtTime(r.timeOut) : "—"}</td>
-                      <td>{r.lateMinutes ? `${r.lateMinutes} min` : "—"}</td>
+                      <td>{r.lateMinutes ? `${r.lateMinutes} min ` : r.halfDay ? "" : "—"}{r.halfDay && <span className="chip half">Half day</span>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -116,7 +116,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
                   {on.map((r) => (
                     <li key={r.id}>
                       <span className="who">{r.name}{r.atStoreId && <span className="chip away"> at {names.get(r.atStoreId) ?? "another store"}</span>}</span>
-                      <span className="shift">{r.lateMinutes > 0 && <span className="chip warn">late {r.lateMinutes}m</span>}{r.shiftName ? `${r.shiftName} ` : ""}{shift12(r.shiftLabel)}</span>
+                      <span className="shift">{r.halfDay && <span className="chip half">Half day</span>}{r.lateMinutes > 0 && <span className="chip warn">late {r.lateMinutes}m</span>}{r.shiftName ? `${r.shiftName} ` : ""}{shift12(r.shiftLabel)}</span>
                     </li>
                   ))}
                 </ul>
@@ -132,6 +132,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
             })()}
             <div className="chips">
               {s.lateToday > 0 && <span className="chip warn">{s.lateToday} late</span>}
+              {s.halfDay > 0 && <span className="chip half">{s.halfDay} half day</span>}
               {s.lateNotIn > 0 && <span className="chip bad">{s.lateNotIn} not in</span>}
               {s.absent > 0 && <span className="chip bad">{s.absent} absent</span>}
               {s.clockedOut > 0 && <span className="chip">{s.clockedOut} out</span>}
@@ -155,7 +156,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
                     <td>{names.get(r.storeId)}</td>
                     <td>{shift12(r.shiftLabel)}</td>
                     <td>{r.timeIn ? fmtTime(r.timeIn) : <span className="chip bad">{r.status === "absent" ? "Absent" : "Not in"}</span>}</td>
-                    <td>{r.lateMinutes ? `${r.lateMinutes} min` : "—"}</td>
+                    <td>{r.lateMinutes ? `${r.lateMinutes} min ` : r.halfDay ? "" : "—"}{r.halfDay && <span className="chip half">Half day</span>}</td>
                   </tr>
                 ))}
               </tbody>

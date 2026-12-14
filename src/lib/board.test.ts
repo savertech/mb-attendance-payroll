@@ -50,4 +50,15 @@ describe("liveStatus", () => {
     const r = liveStatus(e, t("02:00", 1));
     expect(r).toMatchObject({ status: "on_duty", businessDate: "2026-12-01" });
   });
+  it("overnight shift closed after midnight is not a new time in the next day", () => {
+    // Schedule PM 3 PM-1 AM on Dec 1 only, no regular shift; in 2:57 PM, out 1:05 AM Dec 2.
+    const e = emp({ shift: null, schedule: { "2026-12-01": { start: "15:00", end: "01:00", breakMinutes: 60 } }, punches: [t("14:57"), t("01:05", 1)] });
+    expect(liveStatus(e, t("02:00", 1))).toMatchObject({ status: "clocked_out", businessDate: "2026-12-01" });
+    expect(liveStatus(e, t("10:15", 1))).toMatchObject({ status: "day_off", shiftLabel: "No shift" });
+    // Same with a regular day shift the next day: the 1:05 AM punch is not her time in for it.
+    const d = emp({ shift: { start: "05:00", end: "14:00", breakMinutes: 60 }, schedule: e.schedule, punches: e.punches });
+    expect(liveStatus(d, t("10:15", 1)).status).toBe("late_not_in");
+    // Not closed yet: still on duty overnight, and a time in today after it still counts.
+    expect(liveStatus(emp({ ...e, punches: [t("14:57"), t("01:05", 1), t("14:58", 1)] }), t("15:30", 1)).status).toBe("on_duty");
+  });
 });

@@ -120,6 +120,19 @@ describe("payroll", () => {
     expect(r.netPay).toBeGreaterThan(0);
   });
 
+  it("weekly pay groups deduct a weekly share of contributions (12/52 of the monthly amount)", () => {
+    const week = Array.from({ length: 6 }, (_, i) => ({
+      result: full(`2026-12-${String(i + 14).padStart(2, "0")}`, 0), dayType: "regular" as const, restDay: false,
+    }));
+    const w = computePayroll(emp, week, { contributionSchedule: "split", cutoff: 1, weekly: true });
+    expect(w.basicPay).toBe(3870); // 6 x 645
+    const monthly = 3870 * 52 / 12; // ≈ 16,770
+    const semi = computePayroll(emp, week, { contributionSchedule: "split", cutoff: 1, monthlyBasis: monthly });
+    // Same monthly basis: weekly share = monthly x 12/52, semi-monthly share = monthly / 2.
+    expect(w.sss.employee).toBeCloseTo(semi.sss.employee * 2 * 12 / 52, 1);
+    expect(w.withholdingTax).toBe(0); // under the weekly ₱4,808 threshold
+  });
+
   it("a daily rate pays the daily amount for a full day even on a 9-paid-hour shift", () => {
     const long = { ...day, start: "08:00", end: "18:00", breakMinutes: 60 }; // 9 paid hours
     const d500: EmployeePay = { ...emp, rate: 500 };

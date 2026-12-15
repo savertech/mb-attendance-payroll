@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { sql } from "@/lib/db";
 import { REPEAT_PUNCH_MINUTES } from "@/lib/attendance";
-import { loadCutoffRules } from "@/lib/cutoff-settings";
+import { loadPayGroups } from "@/lib/pay-groups";
 import { loadTimeRecord, TIME_RECORD_MAX_DAYS } from "@/lib/time-record";
 import { TableSearch } from "../../table-search";
 import { cutoffs, readParams } from "../../reports/undertime-overtime/params";
@@ -11,14 +11,18 @@ export const dynamic = "force-dynamic";
 
 /** Payroll → Time Record: employees with punches in the chosen dates; expand one for their days, or View / Print. */
 export default async function TimeRecord({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const rules = await loadCutoffRules();
-  const p = readParams(await searchParams, rules);
+  const sp = await searchParams;
+  // Pay group: its cut-off days drive "This cutoff" / "Previous cutoff", and only its employees are listed.
+  const groups = await loadPayGroups();
+  const group = groups.find((x) => x.id === sp.group);
+  const rules = (group ?? groups[0]).rules;
+  const p = readParams(sp, rules);
   const tooLong = Math.round((Date.parse(p.to) - Date.parse(p.from)) / 86_400_000) + 1 > TIME_RECORD_MAX_DAYS;
   const stores = await sql<{ id: string; name: string }[]>`select id::text, name from stores where active order by name`;
-  const emps = tooLong ? [] : await loadTimeRecord({ from: p.from, to: p.to, storeId: p.store || undefined });
+  const emps = tooLong ? [] : await loadTimeRecord({ from: p.from, to: p.to, storeId: p.store || undefined, payGroupId: group?.id });
 
   const { cur, prev } = cutoffs(rules);
-  const qs = (o: Partial<Record<string, string>> = {}) => new URLSearchParams({ from: p.from, to: p.to, ...(p.store ? { store: p.store } : {}), ...o }).toString();
+  const qs = (o: Partial<Record<string, string>> = {}) => new URLSearchParams({ from: p.from, to: p.to, ...(p.store ? { store: p.store } : {}), ...(group ? { group: group.id } : {}), ...o }).toString();
 
   return (
     <>
@@ -36,6 +40,14 @@ export default async function TimeRecord({ searchParams }: { searchParams: Promi
             {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
+        {groups.length > 1 && (
+          <label>Pay group
+            <select name="group" defaultValue={group?.id ?? ""}>
+              <option value="">All pay groups</option>
+              {groups.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          </label>
+        )}
         <button type="submit">Show</button>
         <Link className="button-secondary" href={`?${qs({ from: cur.start, to: cur.end })}`}>This cutoff</Link>
         <Link className="button-secondary" href={`?${qs({ from: prev.start, to: prev.end })}`}>Previous cutoff</Link>

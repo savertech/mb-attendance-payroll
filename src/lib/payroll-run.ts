@@ -4,6 +4,7 @@ import type { TransactionSql } from "postgres";
 import { sql } from "./db";
 import { computeDay, manilaDate, matchShift, type Shift } from "./attendance";
 import { ensurePunchDirection, marksFrom } from "./punch-direction";
+import { EMPLOYEE_PAY_GROUP, ensurePayGroups } from "./pay-groups";
 import { loadActiveShifts, loadAutoMatchShift } from "./attendance-settings";
 import { ensureShiftNightDiff, nightDiffRateOf } from "./shift-night-diff";
 import { ensureHalfDay, halfDayOf, loadHalfDayRule } from "./half-day";
@@ -23,22 +24,30 @@ interface PeriodRow {
   period_end: string;
   cutoff: 1 | 2;
   status: string;
+  pay_group_id: string;
+  pay_group_name: string;
+  weekly: boolean;
 }
 
 export async function getPeriod(id: string) {
+  await ensurePayGroups();
   const [p] = await sql<PeriodRow[]>`
-    select id, period_start::text, period_end::text, cutoff, status from payroll_periods where id = ${id}`;
+    select p.id, p.period_start::text, p.period_end::text, p.cutoff, p.status, p.pay_group_id, g.name as pay_group_name, g.kind = 'weekly' as weekly
+    from payroll_periods p join pay_groups g on g.id = p.pay_group_id where p.id = ${id}`;
   return p;
 }
 
-/** Other deductions for a period: one-offs for this cutoff, plus recurring ones that have started by this cutoff. */
+/**
+ * Other deductions for a period: one-offs whose cut-off starts inside this period, plus recurring ones that started by
+ * its end. Dates rather than exact cut-off starts, because pay groups can have other cut-off days than the deduction's.
+ */
 export function otherDeductionsFor(period: Pick<PeriodRow, "id" | "period_start" | "period_end">, opts: { stoppedAfterwards?: boolean } = {}) {
   // stoppedAfterwards: also count repeating deductions that were stopped after this period ended (they applied to it).
   return sql<{ employee_id: string; name: string; amount: string; remarks: string | null }[]>`
     select d.employee_id, t.name, d.amount::text, d.remarks from employee_deductions d join deduction_types t on t.id = d.deduction_type_id
     where (d.active ${opts.stoppedAfterwards ? sql`or (d.recurring and d.updated_at >= (${period.period_end}::date + 1)::timestamp at time zone 'Asia/Manila')` : sql``}) and (
-      (d.recurring and (d.cutoff_start is null or d.cutoff_start <= ${period.period_start}::date))
-      or (not d.recurring and (d.cutoff_start = ${period.period_start}::date or d.period_id = ${period.id})))
+      (d.recurring and (d.cutoff_start is null or d.cutoff_start <= ${period.period_end}::date))
+      or (not d.recurring and (d.cutoff_start between ${period.period_start}::date and ${period.period_end}::date or d.period_id = ${period.id})))
     order by d.created_at`;
 }
 
@@ -131,7 +140,9 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
     from employees e join stores st on st.id = e.store_id left join shifts s on s.id = e.shift_id
     ${sql.unsafe(EMPLOYEE_OT_JOIN)}
     -- Separated employees stay only in the cutoff that contains their separation date (and earlier ones).
-    where e.active or e.separated_on >= ${period.period_start}::date`;
+    where (e.active or e.separated_on >= ${period.period_start}::date)
+      -- Only the employees in this payroll's pay group (their own, else their store's, else the default group).
+      and ${sql.unsafe(EMPLOYEE_PAY_GROUP)} = ${period.pay_group_id}`;
   const ids = emps.map((e) => e.id);
   if (ids.length === 0) return { dayRows: [], itemRows: [], warnings: 0 };
 
@@ -266,7 +277,7 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
         overtimeRate: e.ot_unit && e.ot_amount ? { unit: e.ot_unit, amount: Number(e.ot_amount) } : null,
         lateRatePerMinute: lateRate, undertimeRatePerMinute: utRate ? undertimePerMinute(utRate) : null },
       days,
-      { contributionSchedule: "split", cutoff: period.cutoff },
+      { contributionSchedule: "split", cutoff: period.cutoff, weekly: period.weekly },
       (advancesBy.get(e.id) ?? []).map((a) => ({ id: a.id, balance: Number(a.balance), installment: installmentFor(a, period) })),
       (deductionsBy.get(e.id) ?? []).map((d) => ({ label: d.name, amount: Number(d.amount), ...(d.remarks ? { remarks: d.remarks } : {}) })),
     );

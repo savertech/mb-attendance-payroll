@@ -584,3 +584,13 @@ details.store-picker summary::-webkit-details-marker { display: none; }
 .half-day-rules { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
 .half-day-rules input { display: inline-block; width: auto; }
 .chip.half { background: color-mix(in srgb, #7e57c2 18%, transparent); color: #7e57c2; font-weight: 600; margin-right: 4px; }
+
+/* Pay group picker (Payroll, Time Record) */
+.pay-group-pick { align-items: center; gap: 6px; }
+.pay-group-pick .chip { font-size: 13px; padding: 4px 12px; text-decoration: none; color: inherit; }
+.pay-group-pick .chip.active { background: var(--accent, #1f6feb); color: #fff; }
+/* Settings → Pay Groups: show only the fields of the chosen type */
+.pay-group-form:has(select[name="kind"] option[value="weekly"]:checked) .semi-only { display: none; }
+.pay-group-form:has(select[name="kind"] option[value="semi_monthly"]:checked) .weekly-only { display: none; }
+.pay-group-form .check-label { flex-direction: row; align-items: center; gap: 6px; }
+tr.selected td { background: var(--chip); }

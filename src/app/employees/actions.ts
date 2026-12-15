@@ -2,6 +2,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
+import { ensurePayGroups } from "@/lib/pay-groups";
 import { currentAccount } from "@/lib/accounts";
 import { formValues, parseEmployee, type FormValues } from "@/lib/employee-form";
 import { ensureEmploymentStatusColumn, loadEmploymentStatuses } from "@/lib/employment-status";
@@ -59,7 +60,19 @@ export async function saveEmployee(prev: SaveState | null, fd: FormData): Promis
   }
   const parsed = parseEmployee(values);
   if ("error" in parsed) return fail(parsed.error);
-  const e = { ...parsed.data, pay_rate_id, overtime_rate_id };
+  // Pay group: blank = follow the store's pay group (Settings → Pay Groups & Cut-off).
+  let pay_group_id: string | null | undefined;
+  if (typeof values.pay_group === "string") {
+    await ensurePayGroups();
+    pay_group_id = null;
+    if (values.pay_group) {
+      if (!/^[0-9a-f-]{36}$/i.test(values.pay_group)) return fail("Choose a pay group.");
+      const [g] = await sql<{ id: string }[]>`select id from pay_groups where id = ${values.pay_group}`;
+      if (!g) return fail("That pay group was deleted. Choose another one.");
+      pay_group_id = g.id;
+    }
+  }
+  const e = { ...parsed.data, pay_rate_id, overtime_rate_id, ...(pay_group_id !== undefined ? { pay_group_id } : {}) };
   const id = typeof values.id === "string" && /^[0-9a-f-]{36}$/i.test(values.id) ? values.id : null;
   // Usual shift must be one set for the store (Settings → Stores & Shifts). An unchanged store + shift is kept as it was.
   if (e.shift_id && !shiftAppliesTo(await loadShiftStores(), e.shift_id, e.store_id)) {

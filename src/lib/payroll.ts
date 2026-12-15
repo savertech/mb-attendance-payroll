@@ -1,6 +1,6 @@
 // Semi-monthly payroll computation (Philippine Labor Code premiums).
 import type { DayResult } from "./attendance";
-import { pagibig, philhealth, sss, withholdingTax, type Contribution } from "./ph-contributions";
+import { pagibig, philhealth, sss, TAX_WEEKLY_2023, withholdingTax, type Contribution } from "./ph-contributions";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -87,6 +87,9 @@ export interface PayrollOptions {
   /** "split": half of the monthly employee share each cutoff; "second": full share on the 2nd cutoff only. */
   contributionSchedule: "split" | "second";
   cutoff: 1 | 2; // 1 = 1st-15th (paid 15th), 2 = 16th-end (paid 30th)
+  /** Weekly pay groups: contributions are worked out from the week's pay x 52/12 and 12/52 of the monthly share is
+   * deducted each week; withholding tax uses the weekly table. Semi-monthly when left out. */
+  weekly?: boolean;
   /** Monthly compensation used for SSS/PhilHealth/Pag-IBIG. Defaults to this cutoff's basic earnings x 2. */
   monthlyBasis?: number;
   /** Holiday pay entered by payroll staff (Payroll → Holiday pay), added as is. No automatic holiday rate. */
@@ -230,14 +233,15 @@ export function computePayroll(
   const gross = r2(basic - lateUt + premium + holiday + ot + nd);
 
   // Monthly contributions, deducted per the schedule.
-  const monthly = opts.monthlyBasis ?? (basic - lateUt + holiday) * 2;
-  const share = opts.contributionSchedule === "split" ? 0.5 : opts.cutoff === 2 ? 1 : 0;
+  const perMonth = opts.weekly ? 52 / 12 : 2;
+  const monthly = opts.monthlyBasis ?? (basic - lateUt + holiday) * perMonth;
+  const share = opts.weekly ? 1 / perMonth : opts.contributionSchedule === "split" ? 0.5 : opts.cutoff === 2 ? 1 : 0;
   const scale = (c: Contribution): Contribution => ({ employee: r2(c.employee * share), employer: r2(c.employer * share) });
   const s = scale(sss(monthly)), p = scale(philhealth(monthly)), g = scale(pagibig(monthly));
   const gov = r2(s.employee + p.employee + g.employee);
 
   // Minimum wage earners are exempt from tax on basic, holiday, OT and night diff pay.
-  const tax = emp.minimumWageEarner ? 0 : withholdingTax(gross - gov);
+  const tax = emp.minimumWageEarner ? 0 : withholdingTax(gross - gov, opts.weekly ? TAX_WEEKLY_2023 : undefined);
   const other = r2(otherDeductions.reduce((a, o) => a + o.amount, 0));
 
   // Cash advances come last and never push net pay below zero.

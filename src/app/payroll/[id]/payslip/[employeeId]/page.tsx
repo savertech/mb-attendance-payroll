@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { sql } from "@/lib/db";
 import { ensureHalfDay } from "@/lib/half-day";
+import { ensurePayGroups } from "@/lib/pay-groups";
 import { peso } from "../../../../format";
 import type { DayPay } from "@/lib/payroll";
 import { PrintButton } from "./print-button";
@@ -17,15 +18,16 @@ const hm = (min: number) => (min ? `${Math.floor(min / 60)}:${String(min % 60).p
 export default async function Payslip({ params }: { params: Promise<{ id: string; employeeId: string }> }) {
   const { id, employeeId } = await params;
   if (!uuid.test(id) || !uuid.test(employeeId)) notFound();
+  await ensurePayGroups();
   const [i] = await sql<Record<string, string & { warnings?: string[] }>[]>`
     select e.first_name || ' ' || e.last_name as name, e.employee_no, e.rate_type, e.rate::text, s.name as store,
-           p.period_start::text, p.period_end::text, p.pay_date::text, p.status,
+           p.period_start::text, p.period_end::text, p.pay_date::text, p.status, g.name as pay_group,
            i.days_present::text, i.regular_hours::text, i.late_minutes::text, i.undertime_minutes::text, i.overtime_hours::text,
            i.basic_pay::text, i.late_undertime_deduction::text, i.premium_pay::text, i.holiday_pay::text, i.overtime_pay::text,
            i.night_diff_pay::text, i.gross_pay::text, i.sss_ee::text, i.philhealth_ee::text, i.pagibig_ee::text,
            i.withholding_tax::text, i.cash_advance_total::text, i.total_deductions::text, i.net_pay::text, i.details
     from payroll_items i join employees e on e.id = i.employee_id join stores s on s.id = i.store_id
-    join payroll_periods p on p.id = i.period_id
+    join payroll_periods p on p.id = i.period_id join pay_groups g on g.id = p.pay_group_id
     where i.period_id = ${id} and i.employee_id = ${employeeId}`;
   if (!i) notFound();
   await ensureHalfDay();
@@ -92,7 +94,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
         <header>
           <div><b>PAYSLIP</b><div className="muted">{i.store}</div></div>
           <div className="right">
-            <div>Period: {i.period_start} to {i.period_end}</div>
+            <div>Period: {i.period_start} to {i.period_end} ({i.pay_group})</div>
             <div>Pay date: {i.pay_date}{i.status === "draft" ? " (draft)" : ""}</div>
           </div>
         </header>

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { FilterForm } from "../filter-form";
+import { CleanUrl } from "../clean-url";
+import { FlashNotice } from "../flash-notice";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { ensureHolidayPayTable } from "@/lib/holiday-pay";
@@ -18,11 +20,26 @@ const SHIFT_COLORS = ["#dbeafe", "#fde2c4", "#e9d5ff", "#d1fae5", "#fce7f3", "#f
 const DAY_OFF_COLOR = "#eceff3";
 const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-async function allowedStore(storeId: string) {
+async function allowedStore(storeId: string, week: string, fd: FormData) {
   const me = await currentAccount();
   if (!me) redirect("/login");
+  const back = (error: string) => {
+    const q = new URLSearchParams();
+    if (uuid.test(storeId)) q.set("store", storeId);
+    if (isDate(week)) q.set("week", week);
+    q.set("error", error);
+    return `/schedule?${q}`;
+  };
+  if (!uuid.test(storeId)) {
+    // Logged so a refused save can be traced on the server (the page itself only shows the message).
+    console.warn(`[schedule] refused: no valid store in the form (account ${me.username}, store_id=${JSON.stringify(storeId)}, ${[...fd.keys()].length} fields)`);
+    redirect(back("The schedule could not tell which store it was for, so nothing was saved. Open the store again and save once more."));
+  }
   const allowed = await scheduleStores(me);
-  if (!uuid.test(storeId) || (allowed && !allowed.includes(storeId))) redirect("/schedule?error=" + encodeURIComponent("You can't schedule that store."));
+  if (allowed && !allowed.includes(storeId)) {
+    console.warn(`[schedule] refused: account ${me.username} (${me.role}) is not set up for store ${storeId}`);
+    redirect(back("Your account isn't set up to schedule that store. Ask an admin to add it on the Accounts page."));
+  }
   return me;
 }
 
@@ -30,7 +47,7 @@ async function save(fd: FormData) {
   "use server";
   const storeId = String(fd.get("store_id"));
   const week = String(fd.get("week"));
-  const me = await allowedStore(storeId);
+  const me = await allowedStore(storeId, week, fd);
   if (!isDate(week)) redirect("/schedule");
   const dates = new Set(weekDates(mondayOf(week)));
   const emps = new Set((await sql<{ id: string }[]>`select id from employees where store_id = ${storeId} and active`).map((e) => e.id));
@@ -62,7 +79,7 @@ async function copyLastWeek(fd: FormData) {
   "use server";
   const storeId = String(fd.get("store_id"));
   const week = String(fd.get("week"));
-  const me = await allowedStore(storeId);
+  const me = await allowedStore(storeId, week, fd);
   if (!isDate(week)) redirect("/schedule");
   const monday = mondayOf(week);
   const res = await sql.begin(async (tx) => {
@@ -153,8 +170,9 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
         <span className="muted">Pick a shift or Day off for each person. “Default” follows the employee&apos;s usual shift and rest days.</span>
       </div>
       <h1 className="print-only">{store.name} schedule, week of {fmt(dates[0])}</h1>
-      {sp.msg && <p className="notice success no-print">{sp.msg}</p>}
-      {sp.error && <p className="notice error no-print">{sp.error}</p>}
+      <CleanUrl />
+      {sp.msg && <div className="no-print"><FlashNotice text={sp.msg} kind="success" seconds={10} /></div>}
+      {sp.error && <div className="no-print"><FlashNotice text={sp.error} kind="error" seconds={15} /></div>}
       <div className="toolbar no-print">
         <FilterForm className="inline">
           <select name="store" defaultValue={store.id} aria-label="Store">{stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>

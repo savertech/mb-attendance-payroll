@@ -15,6 +15,14 @@ export interface Period {
  * that month's last day.
  */
 export interface CutoffRules {
+  /** Semi-monthly (two cut-offs a month, the default) or weekly. */
+  kind?: "semi_monthly" | "weekly";
+  /** Weekly: first day of each cut-off week (0 = Sunday … 6 = Saturday). */
+  weekStartDay?: number;
+  /** Weekly: pay day (0 = Sunday … 6 = Saturday), the first one on or after the week's last day. */
+  payWeekday?: number;
+  /** Weekly: pay that many weeks later (0 = the same or next such day). */
+  payWeeksLater?: number;
   firstStartDay: number;
   firstEndDay: number;
   pay1Day: number;
@@ -57,9 +65,26 @@ export function periodFor(year: number, month: number, cutoff: 1 | 2, r: CutoffR
   return { start, end, payDate: payDate(end, r.pay2Day, r.pay2NextMonth), cutoff };
 }
 
+export const isWeekly = (r: CutoffRules) => r.kind === "weekly";
+
+/** The weekly cut-off containing `date`. */
+export function weekFor(date: string, r: CutoffRules): Period {
+  const back = (dayOfWeek(date) - (r.weekStartDay ?? 1) + 7) % 7;
+  const start = addDays(date, -back);
+  const end = addDays(start, 6);
+  const pay = addDays(end, ((r.payWeekday ?? 6) - dayOfWeek(end) + 7) % 7 + 7 * (r.payWeeksLater ?? 0));
+  return { start, end, payDate: pay, cutoff: 1 };
+}
+
 /** Problems with a set of rules, or [] if they are usable. */
 export function rulesProblems(r: CutoffRules): string[] {
   const out: string[] = [];
+  if (isWeekly(r)) {
+    const wd = (n: number | undefined) => Number.isInteger(n) && n! >= 0 && n! <= 6;
+    if (!wd(r.weekStartDay) || !wd(r.payWeekday)) out.push("Pick a weekday for the start of the week and for pay day.");
+    if (!Number.isInteger(r.payWeeksLater) || r.payWeeksLater! < 0 || r.payWeeksLater! > 2) out.push("Pay can be at most 2 weeks later.");
+    return out;
+  }
   const day = (n: number) => Number.isInteger(n) && n >= 1 && n <= 28;
   if (!day(r.firstStartDay) || !day(r.firstEndDay)) out.push("Cut-off days must be between 1 and 28, so they exist in every month.");
   if (!Number.isInteger(r.pay1Day) || r.pay1Day < 1 || r.pay1Day > 31 || !Number.isInteger(r.pay2Day) || r.pay2Day < 1 || r.pay2Day > 31)

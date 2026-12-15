@@ -6,9 +6,11 @@ import type { OvertimeRateRow, PayRate } from "@/lib/pay-rates";
 import { OT_UNIT_LABEL } from "@/lib/rate-labels";
 
 interface Opt { id: string; name: string }
+interface StoreOpt extends Opt { payGroupId?: string | null }
 interface ShiftOpt extends Opt { stores: string[] }
+interface PayGroupOpt extends Opt { isDefault: boolean }
 
-export function EmployeeForm({ initial, stores, shifts, statuses, rates, otRates, id, allowCustom = true, readOnly = false }: { initial: FormValues; stores: Opt[]; shifts: ShiftOpt[]; statuses: string[]; rates: PayRate[]; otRates: OvertimeRateRow[]; id?: string; allowCustom?: boolean; readOnly?: boolean }) {
+export function EmployeeForm({ initial, stores, shifts, statuses, rates, otRates, payGroups = [], id, allowCustom = true, readOnly = false }: { initial: FormValues; stores: StoreOpt[]; payGroups?: PayGroupOpt[]; shifts: ShiftOpt[]; statuses: string[]; rates: PayRate[]; otRates: OvertimeRateRow[]; id?: string; allowCustom?: boolean; readOnly?: boolean }) {
   const [state, action, pending] = useActionState(saveEmployee, null);
   const v = state?.values ?? initial;
   const val = (k: string) => (typeof v[k] === "string" ? (v[k] as string) : "");
@@ -50,7 +52,7 @@ export function EmployeeForm({ initial, stores, shifts, statuses, rates, otRates
               {val("employment_status") && !statuses.includes(val("employment_status")) && <option value={val("employment_status")}>{val("employment_status")}</option>}
             </select>
           </label>
-          <StoreShiftFields stores={stores} shifts={shifts} store={val("store_id")} shift={val("shift_id")} saved={typeof initial.shift_id === "string" ? initial.shift_id : ""} />
+          <StoreShiftFields stores={stores} shifts={shifts} store={val("store_id")} shift={val("shift_id")} saved={typeof initial.shift_id === "string" ? initial.shift_id : ""} payGroups={payGroups} payGroup={val("pay_group")} />
           {field("hired_on", "Date hired", { type: "date" })}
           {field("device_user_id", "Biometric device ID", { placeholder: "User no. on the ZKTeco device" })}
           <StatusFields active={val("active") || "1"} separatedOn={val("separated_on")} hiredOn={val("hired_on")} />
@@ -191,7 +193,7 @@ function RateFields({ rates, otRates, otChoice, choice: initialChoice, amount: i
 }
 
 /** Store + usual shift. The shift list follows the chosen store: only shifts set for it (none set = all stores). */
-function StoreShiftFields({ stores, shifts, store, shift, saved }: { stores: Opt[]; shifts: ShiftOpt[]; store: string; shift: string; saved: string }) {
+function StoreShiftFields({ stores, shifts, store, shift, saved, payGroups, payGroup }: { stores: StoreOpt[]; shifts: ShiftOpt[]; store: string; shift: string; saved: string; payGroups: PayGroupOpt[]; payGroup: string }) {
   const [storeId, setStoreId] = useState(store);
   const [shiftId, setShiftId] = useState(shift);
   const fits = (s: ShiftOpt, st: string) => s.stores.length === 0 || !st || s.stores.includes(st);
@@ -218,6 +220,19 @@ function StoreShiftFields({ stores, shifts, store, shift, saved }: { stores: Opt
           {keep && <option value={keep.id}>{keep.name} (not set for this store)</option>}
         </select>
       </label>
+      {payGroups.length > 0 && (() => {
+        // The store's pay group, which the employee follows unless another one is picked here.
+        const st = stores.find((s) => s.id === storeId);
+        const storeGroup = payGroups.find((g) => g.id === st?.payGroupId) ?? payGroups.find((g) => g.isDefault);
+        return (
+          <label>Pay group
+            <select name="pay_group" defaultValue={payGroup}>
+              <option value="">Same as store{storeGroup ? ` (${storeGroup.name})` : ""}</option>
+              {payGroups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select>
+          </label>
+        );
+      })()}
     </>
   );
 }

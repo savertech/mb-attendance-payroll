@@ -1,6 +1,7 @@
 // Payroll → Time Record: punches per employee per work day, middle punches included, repeat taps left out.
 // A shift that crosses midnight is listed on the date it starts (work-day.ts), the same day payroll pays it on.
 import { sql } from "./db";
+import { EMPLOYEE_PAY_GROUP, ensurePayGroups } from "./pay-groups";
 import { ensurePunchStore } from "./punch-store-column";
 import { dropRepeatPunches, manilaTime, pickInOut } from "./attendance";
 import { ensurePunchDirection, isPunchDirection, marksFrom, type PunchDirection } from "./punch-direction";
@@ -34,8 +35,8 @@ type PunchRow = {
  * The early-morning time out of an overnight shift that started on `to` is included; one of a shift that started the
  * day before `from` is not.
  */
-export async function loadTimeRecord(opts: { from: string; to: string; storeId?: string; employeeId?: string }): Promise<TimeRecordEmployee[]> {
-  await Promise.all([ensurePunchStore(), ensurePunchDirection()]);
+export async function loadTimeRecord(opts: { from: string; to: string; storeId?: string; employeeId?: string; payGroupId?: string }): Promise<TimeRecordEmployee[]> {
+  await Promise.all([ensurePunchStore(), ensurePunchDirection(), ensurePayGroups()]);
   const rows = await sql<PunchRow[]>`
     select p.employee_id::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, e.active, e.hired_on::text,
            p.punched_at, p.source, p.method, ds.name as device_store, p.direction
@@ -45,6 +46,7 @@ export async function loadTimeRecord(opts: { from: string; to: string; storeId?:
     where p.punched_at >= ${manilaTime(opts.from, "00:00", -1)} and p.punched_at < ${manilaTime(opts.to, "00:00", 2)}
       ${opts.storeId ? sql`and e.store_id = ${opts.storeId}::uuid` : sql``}
       ${opts.employeeId ? sql`and p.employee_id = ${opts.employeeId}::uuid` : sql``}
+      ${opts.payGroupId ? sql`and ${sql.unsafe(EMPLOYEE_PAY_GROUP.replaceAll("st.", "s."))} = ${opts.payGroupId}::uuid` : sql``}
     order by p.punched_at`;
 
   const rowsBy = new Map<string, PunchRow[]>();

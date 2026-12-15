@@ -3,36 +3,40 @@ import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { manilaDate } from "@/lib/attendance";
 import { currentCutoff, cutoffLabel, cutoffOptions, fitAfterPayrolls, periodFromStart } from "@/lib/deductions";
-import { loadCutoffRules, loadPayrollCutoffs } from "@/lib/cutoff-settings";
+import { loadPayrollCutoffs } from "@/lib/cutoff-settings";
+import { loadPayGroup, loadPayGroups, rulesSummary } from "@/lib/pay-groups";
 import { peso } from "../format";
 
 export const dynamic = "force-dynamic";
 
 async function createPeriod(formData: FormData) {
   "use server";
-  const rules = await loadCutoffRules();
-  const chosen = periodFromStart(String(formData.get("start") ?? ""), rules);
-  if (!chosen) redirect("/payroll");
-  const { period: p, clash } = fitAfterPayrolls(chosen, await loadPayrollCutoffs());
+  const group = await loadPayGroup(String(formData.get("group") ?? ""));
+  const back = `/payroll?group=${group.id}`;
+  const chosen = periodFromStart(String(formData.get("start") ?? ""), group.rules);
+  if (!chosen) redirect(back);
+  const { period: p, clash } = fitAfterPayrolls(chosen, await loadPayrollCutoffs(group.id));
   if (clash) {
-    const msg = `${cutoffLabel(chosen)} overlaps the payroll ${cutoffLabel(clash)} that is already open. Pick another cut-off.`;
-    redirect(`/payroll?err=${encodeURIComponent(msg)}`);
+    const msg = `${cutoffLabel(chosen)} overlaps the payroll ${cutoffLabel(clash)} that is already open for ${group.name}. Pick another cut-off.`;
+    redirect(`${back}&err=${encodeURIComponent(msg)}`);
   }
   const [row] = await sql<{ id: string }[]>`
-    insert into payroll_periods (period_start, period_end, pay_date, cutoff)
-    values (${p.start}, ${p.end}, ${p.payDate}, ${p.cutoff})
-    on conflict (period_start, period_end) do update set pay_date = case when payroll_periods.status = 'draft' then excluded.pay_date else payroll_periods.pay_date end
+    insert into payroll_periods (period_start, period_end, pay_date, cutoff, pay_group_id)
+    values (${p.start}, ${p.end}, ${p.payDate}, ${p.cutoff}, ${group.id})
+    on conflict (pay_group_id, period_start, period_end) do update set pay_date = case when payroll_periods.status = 'draft' then excluded.pay_date else payroll_periods.pay_date end
     returning id`;
   redirect(`/payroll/${row.id}`);
 }
 
 const fmtPay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" });
 
-export default async function PayrollList({ searchParams }: { searchParams: Promise<{ err?: string }> }) {
-  const { err } = await searchParams;
-  const rules = await loadCutoffRules();
+export default async function PayrollList({ searchParams }: { searchParams: Promise<{ err?: string; group?: string }> }) {
+  const { err, group: groupId } = await searchParams;
+  const groups = await loadPayGroups();
+  const group = groups.find((x) => x.id === groupId) ?? groups[0];
+  const rules = group.rules;
   const today = manilaDate(new Date());
-  const opened = await loadPayrollCutoffs();
+  const opened = await loadPayrollCutoffs(group.id);
   const options = cutoffOptions(today, 4, 2, rules)
     .map((o) => ({ rule: o, fit: fitAfterPayrolls(o, opened) }))
     .filter((o) => !o.fit.clash && (!opened.length || o.fit.period.end >= opened[opened.length - 1].end));
@@ -41,12 +45,25 @@ export default async function PayrollList({ searchParams }: { searchParams: Prom
     select p.id, p.period_start::text, p.period_end::text, p.pay_date::text, p.status,
            count(i.id)::int as employees, sum(i.net_pay)::text as net
     from payroll_periods p left join payroll_items i on i.period_id = p.id
+    where p.pay_group_id = ${group.id}
     group by p.id order by p.period_start desc`;
 
   return (
     <>
       {err && <p className="notice error">{err}</p>}
-      <form action={createPeriod} className="toolbar">
+      {groups.length > 1 && (
+        <nav className="toolbar pay-group-pick" aria-label="Pay group">
+          <span className="muted">Pay group</span>
+          {groups.map((x) => (
+            <Link key={x.id} href={`/payroll?group=${x.id}`} className={`chip${x.id === group.id ? " active" : ""}`} aria-current={x.id === group.id ? "true" : undefined}>
+              {x.name}
+            </Link>
+          ))}
+        </nav>
+      )}
+      {groups.length > 1 && <p className="muted small-note">{group.name}: {rulesSummary(rules)}. Only employees in this pay group are included.</p>}
+      <form action={createPeriod} className="toolbar" key={group.id}>
+        <input type="hidden" name="group" value={group.id} />
         <label>Cut-off
           <select name="start" defaultValue={current.start}>
             {options.map(({ rule, fit }) => (
@@ -58,7 +75,7 @@ export default async function PayrollList({ searchParams }: { searchParams: Prom
           </select>
         </label>
         <button type="submit">Open payroll period</button>
-        <Link className="link small-note" href="/settings/payroll-cutoff">Change cut-off days</Link>
+        <Link className="link small-note" href="/settings/payroll-cutoff">Pay groups and cut-off days</Link>
       </form>
       <div className="table-wrap">
         <table>

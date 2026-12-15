@@ -77,9 +77,10 @@ export default async function PeriodPage({ params, searchParams }: { params: Pro
 
   return (
     <>
-      <Link href="/payroll" className="muted">← Payroll Cut-off</Link>
+      <Link href={`/payroll?group=${period.pay_group_id}`} className="muted">← Payroll Cut-off</Link>
       <div className="head">
         <h2>{period.period_start} to {period.period_end}</h2>
+        <span className="chip" title="Pay group">{period.pay_group_name}</span>
         <span className={`chip p-${period.status}`}>{period.status}</span>
       </div>
       {calHolidays.length > 0 && (

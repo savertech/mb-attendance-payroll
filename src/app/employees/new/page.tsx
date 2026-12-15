@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 export default async function NewEmployee({ searchParams }: { searchParams: Promise<{ store?: string }> }) {
   const { store = "" } = await searchParams;
-  const { stores, shifts, statuses, rates, otRates } = await formOptions();
+  const { stores, shifts, statuses, rates, otRates, payGroups } = await formOptions();
   const allowCustom = await can(await currentAccount(), "employees.customRate");
   // Suggest the next employee number (E0001, E0002, ...).
   const [{ next }] = await sql<{ next: number }[]>`
@@ -29,7 +29,7 @@ export default async function NewEmployee({ searchParams }: { searchParams: Prom
           shifts={shifts}
           statuses={statuses}
           rates={rates}
-          otRates={otRates}
+          otRates={otRates} payGroups={payGroups}
           initial={{ employee_no: `E${String(next).padStart(4, "0")}`, store_id: store, rate_type: "daily", pay_rate: rates[0]?.id ?? "custom-daily", rate: rates[0]?.amount ?? "", hours_per_day: "0", active: "1", rest_days: ["0"] }}
         />
       )}

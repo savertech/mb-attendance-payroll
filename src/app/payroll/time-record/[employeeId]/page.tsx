@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { sql } from "@/lib/db";
 import { manilaDate } from "@/lib/attendance";
 import { loadCutoffRules } from "@/lib/cutoff-settings";
+import { EMPLOYEE_PAY_GROUP, ensurePayGroups } from "@/lib/pay-groups";
 import { loadTimeRecord, TIME_RECORD_MAX_DAYS } from "@/lib/time-record";
 import { PrintButton } from "../../[id]/payslip/[employeeId]/print-button";
 import { readParams } from "../../../reports/undertime-overtime/params";
@@ -19,15 +20,18 @@ export default async function TimeRecordPrint({ params, searchParams }: {
   const { employeeId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(employeeId)) notFound();
   const sp = await searchParams;
-  const p = readParams(sp, await loadCutoffRules());
-  const [emp] = await sql<{ name: string; employee_no: string; store: string; active: boolean; hired_on: string | null }[]>`
-    select e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, e.active, e.hired_on::text
+  await ensurePayGroups();
+  const [emp] = await sql<{ name: string; employee_no: string; store: string; active: boolean; hired_on: string | null; pay_group_id: string }[]>`
+    select e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, e.active, e.hired_on::text,
+           ${sql.unsafe(EMPLOYEE_PAY_GROUP.replaceAll("st.", "s."))} as pay_group_id
     from employees e join stores s on s.id = e.store_id where e.id = ${employeeId}`;
   if (!emp) notFound();
+  // Default dates: the current cut-off of the employee's pay group.
+  const p = readParams(sp, await loadCutoffRules(emp.pay_group_id));
   const tooLong = Math.round((Date.parse(p.to) - Date.parse(p.from)) / 86_400_000) + 1 > TIME_RECORD_MAX_DAYS;
   const [rec] = tooLong ? [] : await loadTimeRecord({ from: p.from, to: p.to, employeeId });
   const days = rec?.days ?? [];
-  const back = new URLSearchParams({ from: p.from, to: p.to, ...(p.store ? { store: p.store } : {}) }).toString();
+  const back = new URLSearchParams({ from: p.from, to: p.to, ...(p.store ? { store: p.store } : {}), ...(sp.group ? { group: sp.group } : {}) }).toString();
   const punches = days.reduce((a, d) => a + d.punches.length, 0);
 
   return (

@@ -1,5 +1,5 @@
 // Helpers for cutoffs: they are identified by their start date and follow the rules from Settings → Payroll Cut-off.
-import { DEFAULT_RULES, periodFor, type CutoffRules, type Period } from "./periods";
+import { DEFAULT_RULES, dayOfWeek, isWeekly, periodFor, weekFor, type CutoffRules, type Period } from "./periods";
 
 /** The cutoff of `rules` that starts on `start`, or null. Falls back to the default 1–15 / 16–end cutoffs. */
 export function periodFromStart(start: string, rules: CutoffRules = DEFAULT_RULES): Period | null {
@@ -7,6 +7,7 @@ export function periodFromStart(start: string, rules: CutoffRules = DEFAULT_RULE
   if (!m) return null;
   const y = Number(m[1]), mo = Number(m[2]);
   if (mo < 1 || mo > 12) return null;
+  if (isWeekly(rules)) return dayOfWeek(start) === (rules.weekStartDay ?? 1) ? weekFor(start, rules) : null;
   for (const r of rules === DEFAULT_RULES ? [rules] : [rules, DEFAULT_RULES]) {
     for (const [yy, mm] of [[y, mo], [y, mo + 1]]) {
       const ny = mm > 12 ? yy + 1 : yy, nm = mm > 12 ? 1 : mm;
@@ -21,6 +22,7 @@ export function periodFromStart(start: string, rules: CutoffRules = DEFAULT_RULE
 
 /** The cutoff that contains `date`. */
 export function cutoffFor(date: string, rules: CutoffRules = DEFAULT_RULES): Period {
+  if (isWeekly(rules)) return weekFor(date, rules);
   const [y, m] = date.split("-").map(Number);
   for (const [yy, mm] of [[y, m - 1], [y, m], [y, m + 1]]) {
     const ny = mm > 12 ? yy + 1 : mm < 1 ? yy - 1 : yy, nm = mm > 12 ? 1 : mm < 1 ? 12 : mm;

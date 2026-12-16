@@ -36,7 +36,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
     from attendance_days
     where employee_id = ${employeeId} and work_date between ${i.period_start}::date and ${i.period_end}::date
     order by work_date`;
-  const sumDays = (k: "regular_minutes" | "late_minutes" | "undertime_minutes" | "overtime_approved_minutes") => days.reduce((a, d) => a + d[k], 0);
+  const sumDays = (k: "regular_minutes" | "late_minutes" | "undertime_minutes" | "overtime_approved_minutes") => days.reduce((a, d) => a + (d.status === "incomplete" ? 0 : d[k]), 0); // an unpaid day with no time out deducts nothing
   const details = i.details as unknown as { otherDeductions?: { label: string; amount: number; remarks?: string }[]; days?: DayPay[]; halfDays?: number; lateRatePerMinute?: number; nightDiffHours?: number; undertimeRate?: { unit: "minute" | "hour"; amount: number } };
   // Per-day gross pay, saved when the payroll was computed. Older payrolls don't have it until recomputed.
   const dayPay = details.days ? new Map(details.days.map((d) => [d.date, d])) : null;

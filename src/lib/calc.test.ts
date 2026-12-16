@@ -11,6 +11,17 @@ describe("computeDay", () => {
   it("absent with no punches", () => {
     expect(computeDay("2026-12-01", day, []).status).toBe("absent");
   });
+  it("no time out yet: late still shows (Albert Palanas, 8:24 AM on an 8 AM shift)", () => {
+    const d = computeDay("2026-12-16", day, [t("2026-12-16", "08:24")]);
+    expect(d.status).toBe("incomplete");
+    expect(d.lateMinutes).toBe(24);
+    expect(computeDay("2026-12-16", day, [t("2026-12-16", "08:10")]).lateMinutes).toBe(0); // within grace
+  });
+  it("an unpaid day with no time out deducts no late", () => {
+    const d = computeDay("2026-12-16", day, [t("2026-12-16", "08:24")]);
+    const p = computePayroll({ rateType: "daily", rate: 500, hoursPerDay: 8, minimumWageEarner: false } as EmployeePay, [{ result: d, dayType: "regular", restDay: false }] as never, { contributionSchedule: "split", cutoff: 1 });
+    expect(p.lateMinutes).toBe(0);
+  });
   it("incomplete with one punch", () => {
     expect(computeDay("2026-12-01", day, [t("2026-12-01", "08:00")]).status).toBe("incomplete");
   });

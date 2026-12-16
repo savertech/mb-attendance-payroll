@@ -2,7 +2,7 @@
 import { ensureCashAdvanceOverride, installmentFor, oneTimeApplies } from "./cash-advance-override";
 import type { TransactionSql } from "postgres";
 import { sql } from "./db";
-import { computeDay, manilaDate, matchShift, type Shift } from "./attendance";
+import { computeDay, dropRepeatPunches, matchShift, type Shift } from "./attendance";
 import { ensurePunchDirection, marksFrom } from "./punch-direction";
 import { EMPLOYEE_PAY_GROUP, ensurePayGroups } from "./pay-groups";
 import { loadActiveShifts, loadAutoMatchShift } from "./attendance-settings";
@@ -219,8 +219,16 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
       if (!shiftSrc.start_time || !shiftSrc.end_time) {
         // Day off with no shift: count only if they actually worked (uses the regular shift if any).
         if (!e.start_time || !e.end_time) {
-          const ps = myPunches.filter((p) => manilaDate(p) === date).sort((a, b) => a.getTime() - b.getTime());
+          // Punches of this work day only: an overnight time out from the day before is not a clock-in on this day.
+          const ps = dropRepeatPunches(punchesOfWorkDay(date, myPunches, myShiftOn).sort((a, b) => a.getTime() - b.getTime()), undefined, myMarks);
           if (ps.length) scheduleNotes.push(`${fmtDay(date)}: scheduled day off but clocked in at ${fmtT(ps[0])}. No regular shift is set for this employee, so it is not paid. Set a shift for that day in Schedule.`);
+          // Still save the day, so a row from an earlier compute (when the day had a shift) doesn't stay on the payslip
+          // as "Present" with no pay.
+          dayRows.push({
+            employee_id: e.id, work_date: date, store_id: e.store_id, status: "day_off", time_in: ps[0] ?? null, time_out: ps.length > 1 ? ps[ps.length - 1] : null,
+            scheduled_minutes: 0, regular_minutes: 0, late_minutes: 0, undertime_minutes: 0, overtime_claimable_minutes: 0,
+            overtime_approved_minutes: 0, night_diff_minutes: 0, overtime_night_diff_minutes: 0, half_day: false,
+          });
           continue;
         }
       }

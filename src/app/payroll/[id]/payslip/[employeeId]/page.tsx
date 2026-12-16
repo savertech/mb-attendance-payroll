@@ -146,10 +146,13 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
                 <tr><th>Date</th><th>Status</th><th>Time in</th><th>Time out</th><th className="num">Hours</th><th className="num">Late</th><th className="num">Undertime</th><th className="num">OT</th><th className="num">Gross pay</th></tr>
               </thead>
               <tbody>
-                {days.map((d) => (
-                  <tr key={d.work_date} className={`tr-${d.status}`}>
+                {days.map((d) => {
+                  // A day off (no shift) with clock-ins is not paid: say so instead of just "Day off".
+                  const notPaid = d.status === "day_off" && (d.time_in || d.time_out);
+                  return (
+                  <tr key={d.work_date} className={notPaid ? "tr-not_paid" : `tr-${d.status}`}>
                     <td>{fmtDay(d.work_date)}</td>
-                    <td>{d.status === "present" && d.half_day ? "Half day" : (STATUS[d.status] ?? d.status)}</td>
+                    <td>{notPaid ? "Not paid" : d.status === "present" && d.half_day ? "Half day" : (STATUS[d.status] ?? d.status)}</td>
                     <td>{d.time_in ? <PunchTime at={new Date(d.time_in)} day={d.work_date} /> : "—"}</td>
                     <td>{d.time_out ? <PunchTime at={new Date(d.time_out)} day={d.work_date} /> : "—"}</td>
                     <td className="num">{hm(d.regular_minutes)}</td>
@@ -158,7 +161,8 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
                     <td className="num">{hm(d.overtime_approved_minutes)}</td>
                     {payCell(d.work_date)}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
               <tfoot>
                 <tr>

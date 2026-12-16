@@ -106,7 +106,7 @@ form.inline, span.inline { display: inline-flex; flex-wrap: wrap; align-items: c
 .payslip .time-record table { width: 100%; font-size: 12px; }
 .payslip .time-record th, .payslip .time-record td { padding: 4px 8px; }
 .payslip .time-record tr.tr-day_off td, .payslip .time-record tr.tr-absent td { color: var(--muted); }
-.payslip .time-record tr.tr-absent td:nth-child(2), .payslip .time-record tr.tr-incomplete td:nth-child(2) { color: var(--bad, #c0392b); font-weight: 600; }
+.payslip .time-record tr.tr-absent td:nth-child(2), .payslip .time-record tr.tr-incomplete td:nth-child(2), .payslip .time-record tr.tr-not_paid td:nth-child(2) { color: var(--bad, #c0392b); font-weight: 600; }
 @media print { .payslip .time-record { break-inside: auto; } .payslip .time-record tr { break-inside: avoid; } }
 @media print {
   .top, .no-print { display: none !important; }

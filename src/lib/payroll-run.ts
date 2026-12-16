@@ -14,6 +14,7 @@ import { datesBetween, dayOfWeek } from "./periods";
 import { EMPLOYEE_OT_JOIN, ensureOvertimeRates } from "./pay-rates";
 import { ensureSeparationDates } from "./separation";
 import { lateRateFor, loadLateRates, loadUndertimeRates, undertimePerMinute, undertimeRateFor } from "./late-rates";
+import { addDays, loadShiftOn, punchesOfWorkDay } from "./work-day";
 import { diffPayroll, type DaySnapshot, type ItemSnapshot, type PayrollChanges } from "./payroll-changes";
 
 const hhmm = (t: string) => t.slice(0, 5);
@@ -191,6 +192,12 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
     return m;
   };
   const punchesBy = by(punches), overridesBy = by(overrides), otBy = by(ot), advancesBy = by(advances), deductionsBy = by(deductions);
+  // Which work day each punch belongs to, the same way Time Record decides it (work-day.ts), so a punch is never
+  // counted on two days.
+  const shiftOnFor = await loadShiftOn(
+    ids, addDays(period.period_start, -2), addDays(period.period_end, 2),
+    (id) => (punchesBy.get(id) ?? []).map((p) => new Date(p.punched_at)), (id) => marksFrom(punchesBy.get(id) ?? []),
+  );
 
   for (const e of emps) {
     const days: PayDay[] = [];
@@ -199,6 +206,7 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
     const myMarks = marksFrom(punchesBy.get(e.id) ?? []);
     const myOverrides = overridesBy.get(e.id) ?? [];
     const myOt = otBy.get(e.id) ?? [];
+    const myShiftOn = shiftOnFor(e.id);
     // Schedule check for the payroll page: days worked on another shift than scheduled, and days off with time records.
     const scheduleNotes: string[] = [];
     const holidayNotes: string[] = [];
@@ -228,8 +236,9 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
       shift.halfDay = halfDayOf(ov?.start_time ? ov.half_day : e.half_day, halfDayRule);
       // Worked a different shift than scheduled (e.g. Closing instead of Opening): count it against that shift when the
       // setting is on, and always list it on the payroll page.
+      const dayPunches = punchesOfWorkDay(date, myPunches, myShiftOn);
       if (!off && activeShifts.length) {
-        const m = matchShift(date, shift, activeShifts, myPunches, myMarks);
+        const m = matchShift(date, shift, activeShifts, dayPunches, myMarks);
         if (m.switched) {
           scheduleNotes.push(autoOn
             ? `${fmtDay(date)}: scheduled ${label(shift)} but time in/out match ${label(m.shift)}. Counted as ${m.shift.name ?? "that shift"} (automatic shift switch is on).`
@@ -238,7 +247,7 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
         }
       }
       const approved = myOt.filter((o) => o.work_date === date).reduce((a, o) => a + o.minutes, 0);
-      const result = computeDay(date, shift, myPunches, { graceMinutes: e.grace_minutes, minOvertimeMinutes: e.min_overtime_minutes }, approved, myMarks);
+      const result = computeDay(date, shift, dayPunches, { graceMinutes: e.grace_minutes, minOvertimeMinutes: e.min_overtime_minutes }, approved, myMarks);
       const hol = holidays.find((h) => h.holiday_date === date && (!h.store_id || h.store_id === e.store_id));
       // No automatic holiday rate: every day is paid as a regular day, plus the holiday pay amount payroll staff
       // entered and approved for that employee-day (Payroll → Holiday pay).

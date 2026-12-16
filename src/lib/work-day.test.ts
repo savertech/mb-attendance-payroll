@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("./db", () => ({ sql: () => { throw new Error("no db in tests"); } }));
 import { manilaTime, type Shift } from "./attendance";
-import { workDateOf, type ShiftOn } from "./work-day";
+import { punchesOfWorkDay, workDateOf, type ShiftOn } from "./work-day";
 import { onDutyByDay, type PunchRow } from "./on-duty-report";
 
 const night: Shift = { start: "19:00", end: "05:00", breakMinutes: 60 };
@@ -33,6 +33,23 @@ describe("workDateOf", () => {
   });
   it("a shift starting at midnight takes a punch just before it", () => {
     expect(workDateOf(manilaTime("2026-12-01", "23:50"), every({ start: "00:00", end: "08:00", breakMinutes: 60 }))).toBe("2026-12-02");
+  });
+});
+
+describe("punchesOfWorkDay", () => {
+  it("Albert Palanas: an 8:24 AM Dec 16 time in on the AM shift is not also Dec 15's time in after a 3 PM–1 AM shift", () => {
+    const pm: Shift = { start: "15:00", end: "01:00", breakMinutes: 60 };
+    const am: Shift = { start: "08:00", end: "18:00", breakMinutes: 60 };
+    const sh: ShiftOn = (d) => (d === "2026-12-16" ? am : pm);
+    const punches = [manilaTime("2026-12-16", "08:24")];
+    expect(punchesOfWorkDay("2026-12-15", punches, sh)).toEqual([]);
+    expect(punchesOfWorkDay("2026-12-16", punches, sh)).toEqual(punches);
+  });
+  it("keeps an overnight shift's after-midnight time out on the day it started", () => {
+    const punches = [manilaTime("2026-12-12", "15:25"), manilaTime("2026-12-13", "01:20"), manilaTime("2026-12-13", "15:57")];
+    const pm = every({ start: "15:00", end: "01:00", breakMinutes: 60 });
+    expect(punchesOfWorkDay("2026-12-12", punches, pm)).toEqual(punches.slice(0, 2));
+    expect(punchesOfWorkDay("2026-12-13", punches, pm)).toEqual(punches.slice(2));
   });
 });
 

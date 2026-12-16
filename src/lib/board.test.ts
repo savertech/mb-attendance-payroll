@@ -90,3 +90,19 @@ describe("liveStatus", () => {
     expect(liveStatus(e, t("00:57", 1))).toMatchObject({ status: "on_duty", businessDate: "2026-12-01", shiftLabel: "No shift" });
   });
 });
+
+describe("early time in after an overnight shift the day before", () => {
+  it("Albert Palanas: 8:24 AM time in on the AM shift is on duty today, not read as yesterday's 3 PM–1 AM shift", () => {
+    const pm = { start: "15:00", end: "01:00", breakMinutes: 60, name: "PM" };
+    const am = { start: "08:00", end: "18:00", breakMinutes: 60, name: "AM" };
+    const e: BoardEmployee = {
+      id: "a", name: "Albert", storeId: "s", shift: pm, restDays: [],
+      schedule: { "2026-12-15": pm, "2026-12-16": am }, punches: [manilaTime("2026-12-16", "08:24")],
+    };
+    for (const hm of ["08:30", "09:30", "12:00"]) {
+      const r = liveStatus(e, manilaTime("2026-12-16", hm));
+      expect(r.status).toBe("on_duty");
+      expect(r.businessDate).toBe("2026-12-16");
+    }
+  });
+});

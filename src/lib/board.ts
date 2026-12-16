@@ -1,4 +1,5 @@
 // Live "who is on duty" status for the dashboard. Pure logic; data comes from src/lib/queries.ts.
+import { workDateOf } from "./work-day";
 import { dropRepeatPunches, halfDayStart, manilaDate, matchShift, pickInOut, punchesForShift, shiftBounds, type PunchMarks, type Shift } from "./attendance";
 
 export type LiveStatus = "on_duty" | "clocked_out" | "late_not_in" | "absent" | "scheduled" | "day_off";
@@ -74,7 +75,10 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
   if (ys) {
     const yb = shiftBounds(y, ys);
     const from = yb.start.getTime() - 4 * 60 * MIN, to = yb.end.getTime() + 8 * 60 * MIN;
-    const yPunches = punchesForShift(y, ys, past, e.marks);
+    // Only punches whose work day is yesterday (work-day.ts): an early time in for today's shift that falls inside
+    // yesterday's window (e.g. 8:24 AM after a 3 PM–1 AM shift) belongs to today, the same as Time Record and payroll.
+    const ofYesterday = (p: Date) => workDateOf(p, (d) => shiftOn(e, d)) === y;
+    const yPunches = punchesForShift(y, ys, past.filter(ofYesterday), e.marks);
     const overnight = ys.end <= ys.start;
     // An overnight shift stays on the board until 8 hours after it ends; any other shift only while still clocked in.
     if (yPunches.length > 0 && now.getTime() <= to && (overnight || dutyFrom(yPunches, e.marks).onDuty)) {
@@ -82,7 +86,7 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
       shift = ys;
     } else if (yPunches.length > 0) {
       // Yesterday's shift is over: its after-midnight time out belongs to yesterday, not to a new day today.
-      punches = past.filter((p) => p.getTime() < from || p.getTime() > to);
+      punches = past.filter((p) => p.getTime() < from || p.getTime() > to || !ofYesterday(p));
     }
   } else {
     // No shift yesterday: someone who clocked in yesterday and hasn't clocked out is still at work after midnight,

@@ -42,6 +42,15 @@ export function workDateOf(p: Date, shiftOn: ShiftOn): string {
   return best;
 }
 
+/**
+ * The punches that count for one work day: those whose work day (workDateOf) is that date. Payroll used to take every
+ * punch in the day's shift window, so a punch near the next day's shift (e.g. an 8:24 AM time in after a 3 PM–1 AM
+ * shift) was also read as the earlier day's time in, while Time Record showed it only on its own day.
+ */
+export function punchesOfWorkDay(date: string, punches: Date[], shiftOn: ShiftOn): Date[] {
+  return punches.filter((p) => workDateOf(p, shiftOn) === date);
+}
+
 const hhmm = (t: string) => t.slice(0, 5);
 
 /**

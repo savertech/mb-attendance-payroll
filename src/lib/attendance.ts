@@ -16,14 +16,16 @@ export interface Shift {
 
 /**
  * Half-day rule: arriving more than lateMinutes after the shift start makes it a half day that starts at timeIn ("HH:MM")
- * and ends at the shift end; leaving more than undertimeMinutes before the shift end makes it a half day that starts at the
- * shift start and ends at timeIn.
+ * and ends at the shift end. Leaving more than undertimeMinutes before the shift end, but at or after timeOut ("HH:MM"),
+ * makes it a half day that starts at the shift start and ends at timeOut.
  */
 export interface HalfDayRule {
   lateMinutes: number;
-  /** Undertime over this many minutes (time out before the shift end) = half day. Missing = rule 2 off. */
+  /** Undertime over this many minutes (time out before the shift end) = half day. Missing = undertime half day off. */
   undertimeMinutes?: number;
   timeIn: string;
+  /** Undertime half-day time out: the undertime half day ends here, and only a time out at or after it counts. */
+  timeOut?: string;
 }
 
 export interface AttendanceRules {
@@ -142,17 +144,19 @@ export function nightMinutes(a: Date, b: Date): number {
 
 /**
  * End of the half-day schedule when the undertime part of the half-day rule applies to this time out: the shift has the
- * rule ticked, the time out is more than rule.undertimeMinutes before the shift end, and the half-day time in falls inside
- * the shift (the morning half runs from the shift start to the half-day time in). Null = a normal day.
+ * rule ticked, the time out is more than rule.undertimeMinutes before the shift end and at or after the undertime half-day
+ * time out (e.g. 12:00 PM), which must fall inside the shift. The morning half runs from the shift start to that time out.
+ * Null = a normal day (leaving before the half-day time out is plain undertime).
  */
 export function halfDayEnd(date: string, shift: Shift, timeOut: Date | null): Date | null {
   const rule = shift.halfDay;
-  if (!rule || !timeOut || rule.undertimeMinutes == null) return null;
+  if (!rule || !timeOut || rule.undertimeMinutes == null || !rule.timeOut) return null;
   const { start, end } = shiftBounds(date, shift);
   if (minutes(timeOut, end) <= rule.undertimeMinutes) return null;
-  let he = manilaTime(date, rule.timeIn);
-  if (he <= start) he = manilaTime(date, rule.timeIn, 1);
-  return he < end ? he : null;
+  let he = manilaTime(date, rule.timeOut);
+  if (he <= start) he = manilaTime(date, rule.timeOut, 1);
+  if (he >= end) return null;
+  return timeOut >= he ? he : null;
 }
 
 /**
@@ -210,8 +214,9 @@ export function computeDay(
 
   // Half-day rule: very late = half day from the half-day time in (e.g. 1 PM) to the shift end, no break. Late (after grace),
   // undertime and overtime are then counted against that half-day schedule (owner's rule, Dec 14 2026).
-  // Rule 2 (Dec 16 2026): leaving more than N minutes (default 210) before the shift end = half day from the shift start to
-  // the half-day time in; late and undertime are counted against that. The late rule wins when both apply.
+  // Rules 2 + 4 (Dec 16 2026): leaving more than N minutes (default 210) before the shift end, at or after the undertime
+  // half-day time out (default 12:00 PM), = half day from the shift start to that time out, no undertime; late is counted
+  // from the shift start. Leaving before that time out is a normal day with undertime. The late rule wins when both apply.
   const hs = halfDayStart(date, shift, timeIn);
   const he = hs ? null : halfDayEnd(date, shift, timeOut);
   const dayStart = hs ?? start;

@@ -5,7 +5,7 @@ import { EMPLOYEE_PAY_GROUP, ensurePayGroups } from "./pay-groups";
 import { ensurePunchStore } from "./punch-store-column";
 import { dropRepeatPunches, manilaTime, pickInOut } from "./attendance";
 import { ensurePunchDirection, isPunchDirection, marksFrom, type PunchDirection } from "./punch-direction";
-import { addDays, loadShiftOn, workDateOf } from "./work-day";
+import { addDays, loadShiftOn, workDates } from "./work-day";
 
 export const TIME_RECORD_MAX_DAYS = 62;
 const PUNCH_SOURCE: Record<string, string> = { kiosk: "kiosk", manual: "added by staff" };
@@ -58,9 +58,13 @@ export async function loadTimeRecord(opts: { from: string; to: string; storeId?:
 
   const emps = new Map<string, TimeRecordEmployee & { byDay: Map<string, PunchRow[]> }>();
   const shiftOnBy = new Map<string, ReturnType<typeof shiftOnFor>>();
+  const dayOfBy = new Map<string, (p: Date) => string>();
   for (const r of rows) {
     const shiftOn = shiftOnBy.get(r.employee_id) ?? shiftOnBy.set(r.employee_id, shiftOnFor(r.employee_id)).get(r.employee_id)!;
-    const d = workDateOf(new Date(r.punched_at), shiftOn);
+    const mine = rowsBy.get(r.employee_id) ?? [];
+    const dayOf = dayOfBy.get(r.employee_id)
+      ?? dayOfBy.set(r.employee_id, workDates(mine.map((x) => new Date(x.punched_at)), shiftOn, marksFrom(mine))).get(r.employee_id)!;
+    const d = dayOf(new Date(r.punched_at));
     if (d < opts.from || d > opts.to) continue;
     const e = emps.get(r.employee_id) ?? emps.set(r.employee_id, {
       id: r.employee_id, name: r.name, employeeNo: r.employee_no, store: r.store, active: r.active, hiredOn: r.hired_on, days: [], byDay: new Map(),

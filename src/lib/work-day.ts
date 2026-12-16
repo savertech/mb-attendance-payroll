@@ -1,7 +1,7 @@
 // Work day of a punch: the date whose shift the punch belongs to. An overnight shift (e.g. 7 PM Dec 1 to 5 AM Dec 2)
 // belongs to the date it starts, so its after-midnight time out is listed on Dec 1, the same day payroll pays it on.
 import { sql } from "./db";
-import { manilaDate, matchShift, shiftBounds, type PunchMarks, type Shift } from "./attendance";
+import { dropRepeatPunches, manilaDate, matchShift, shiftBounds, type PunchMarks, type Shift } from "./attendance";
 import { autoMatchCandidates } from "./attendance-settings";
 import { dayOfWeek } from "./periods";
 
@@ -42,13 +42,47 @@ export function workDateOf(p: Date, shiftOn: ShiftOn): string {
   return best;
 }
 
+/** How long a time in on a day with no shift stays open for its time out after midnight (same as the dashboard). */
+export const OPEN_DAY_HOURS = 16;
+
 /**
- * The punches that count for one work day: those whose work day (workDateOf) is that date. Payroll used to take every
- * punch in the day's shift window, so a punch near the next day's shift (e.g. an 8:24 AM time in after a 3 PM–1 AM
- * shift) was also read as the earlier day's time in, while Time Record showed it only on its own day.
+ * Work day of every punch of one employee. Same as workDateOf, plus: on a day with no shift, a time in still open at
+ * midnight (odd number of punches, last one not marked time out) takes the first punch after midnight as its time out,
+ * if it comes within OPEN_DAY_HOURS of the time in and is not inside the next day's own shift window. So 3:25 PM Dec 14
+ * and 1:33 AM Dec 15 stay one day, as on the dashboard.
  */
-export function punchesOfWorkDay(date: string, punches: Date[], shiftOn: ShiftOn): Date[] {
-  return punches.filter((p) => workDateOf(p, shiftOn) === date);
+export function workDates(punches: Date[], shiftOn: ShiftOn, marks?: PunchMarks): (p: Date) => string {
+  const sorted = [...punches].sort((a, b) => a.getTime() - b.getTime());
+  const day = new Map<number, string>();
+  for (const p of sorted) day.set(p.getTime(), workDateOf(p, shiftOn));
+  const byDay = new Map<string, Date[]>();
+  for (const p of sorted) { const d = day.get(p.getTime())!; (byDay.get(d) ?? byDay.set(d, []).get(d)!).push(p); }
+  for (const p of sorted) {
+    const cal = manilaDate(p);
+    const prev = addDays(cal, -1);
+    if (day.get(p.getTime()) !== cal || shiftOn(prev) || marks?.get(p.getTime()) === "in") continue;
+    const mine = byDay.get(cal)!;
+    if (mine[0] !== p) continue; // only the first punch of the day can close the day before
+    const own = shiftOn(cal);
+    if (own && p.getTime() >= shiftBounds(cal, own).start.getTime() - 4 * H) continue;
+    const before = dropRepeatPunches(byDay.get(prev) ?? [], undefined, marks);
+    if (before.length % 2 === 0 || marks?.get(before[before.length - 1].getTime()) === "out") continue;
+    if (p.getTime() - before[0].getTime() > OPEN_DAY_HOURS * H) continue;
+    day.set(p.getTime(), prev);
+    byDay.set(prev, [...(byDay.get(prev) ?? []), p]);
+    mine.shift();
+  }
+  return (p) => day.get(p.getTime()) ?? workDateOf(p, shiftOn);
+}
+
+/**
+ * The punches that count for one work day (workDates). Payroll used to take every punch in the day's shift window,
+ * so a punch near the next day's shift (e.g. an 8:24 AM time in after a 3 PM–1 AM shift) was also read as the earlier
+ * day's time in, while Time Record showed it only on its own day.
+ */
+export function punchesOfWorkDay(date: string, punches: Date[], shiftOn: ShiftOn, marks?: PunchMarks): Date[] {
+  const of = workDates(punches, shiftOn, marks);
+  return punches.filter((p) => of(p) === date);
 }
 
 const hhmm = (t: string) => t.slice(0, 5);

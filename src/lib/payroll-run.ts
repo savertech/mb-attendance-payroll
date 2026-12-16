@@ -220,7 +220,7 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
         // Day off with no shift: count only if they actually worked (uses the regular shift if any).
         if (!e.start_time || !e.end_time) {
           // Punches of this work day only: an overnight time out from the day before is not a clock-in on this day.
-          const ps = dropRepeatPunches(punchesOfWorkDay(date, myPunches, myShiftOn).sort((a, b) => a.getTime() - b.getTime()), undefined, myMarks);
+          const ps = dropRepeatPunches(punchesOfWorkDay(date, myPunches, myShiftOn, myMarks).sort((a, b) => a.getTime() - b.getTime()), undefined, myMarks);
           if (ps.length) scheduleNotes.push(`${fmtDay(date)}: scheduled day off but clocked in at ${fmtT(ps[0])}. No regular shift is set for this employee, so it is not paid. Set a shift for that day in Schedule.`);
           // Still save the day, so a row from an earlier compute (when the day had a shift) doesn't stay on the payslip
           // as "Present" with no pay.
@@ -244,7 +244,7 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
       shift.halfDay = halfDayOf(ov?.start_time ? ov.half_day : e.half_day, halfDayRule);
       // Worked a different shift than scheduled (e.g. Closing instead of Opening): count it against that shift when the
       // setting is on, and always list it on the payroll page.
-      const dayPunches = punchesOfWorkDay(date, myPunches, myShiftOn);
+      const dayPunches = punchesOfWorkDay(date, myPunches, myShiftOn, myMarks);
       if (!off && activeShifts.length) {
         const m = matchShift(date, shift, activeShifts, dayPunches, myMarks);
         if (m.switched) {

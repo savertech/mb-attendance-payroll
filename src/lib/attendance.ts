@@ -179,7 +179,13 @@ export function computeDay(
   // Pay uses only the first punch (time in) and the last (time out); punches in between are not read as breaks.
   // Staff entries marked time in / time out decide which is which (pickInOut).
   const { timeIn, timeOut } = pickInOut(sorted, marks);
-  if (!timeIn || !timeOut) return { ...base, status: "incomplete", timeIn, timeOut };
+  if (!timeIn || !timeOut) {
+    // No time out yet: still show how late the time in was (the day is not paid until it is corrected, so nothing is
+    // deducted for it).
+    const hs = timeIn ? halfDayStart(date, shift, timeIn) : null;
+    const lateRaw = timeIn ? Math.max(0, minutes(hs ?? start, timeIn)) : 0;
+    return { ...base, status: "incomplete", timeIn, timeOut, lateMinutes: lateRaw > rules.graceMinutes ? lateRaw : 0, halfDay: hs !== null };
+  }
 
   // Half-day rule: very late = half day from the half-day time in (e.g. 1 PM) to the shift end, no break. Late (after grace),
   // undertime and overtime are then counted against that half-day schedule (owner's rule, Dec 14 2026).

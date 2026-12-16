@@ -3,7 +3,7 @@ import { computeDay, manilaTime, type Shift } from "./attendance";
 import { computePayroll } from "./payroll";
 import { liveStatus } from "./board";
 
-const rule = { lateMinutes: 150, timeIn: "13:00" };
+const rule = { lateMinutes: 150, undertimeMinutes: 210, timeIn: "13:00" };
 const shift: Shift = { start: "08:00", end: "17:00", breakMinutes: 60, halfDay: rule };
 const D = "2026-12-02";
 const t = (hhmm: string) => manilaTime(D, hhmm);
@@ -75,5 +75,57 @@ describe("half-day rule", () => {
     const row = liveStatus({ id: "e", name: "A", storeId: "s", shift, restDays: [], punches: [t("09:00")] }, t("10:00"));
     expect(row.halfDay).toBeUndefined();
     expect(row.lateMinutes).toBe(60);
+  });
+
+  describe("rule 2: undertime", () => {
+    it("is a normal day at exactly 210 minutes undertime", () => {
+      const d = computeDay(D, shift, [t("08:00"), t("13:30")], rules);
+      expect(d.halfDay).toBe(false);
+      expect(d.undertimeMinutes).toBe(210);
+    });
+    it("is a half day from the shift start to 1 PM when more than 210 minutes undertime", () => {
+      const d = computeDay(D, shift, [t("08:00"), t("13:29")], rules);
+      expect(d.halfDay).toBe(true);
+      expect(d.undertimeMinutes).toBe(0);
+      expect(d.regularMinutes).toBe(300);
+    });
+    it("counts undertime to 1 PM and late from the shift start", () => {
+      const d = computeDay(D, shift, [t("08:30"), t("12:30")], rules);
+      expect(d.halfDay).toBe(true);
+      expect(d.undertimeMinutes).toBe(30);
+      expect(d.lateMinutes).toBe(30);
+      expect(d.regularMinutes).toBe(240);
+    });
+    it("lets the late rule win when both match", () => {
+      const d = computeDay(D, shift, [t("13:00"), t("13:20")], rules);
+      expect(d.halfDay).toBe(true);
+      expect(d.lateMinutes).toBe(0);
+      expect(d.undertimeMinutes).toBe(220);
+    });
+    it("does nothing on shifts without the rule ticked or without the undertime value", () => {
+      expect(computeDay(D, { ...shift, halfDay: null }, [t("08:00"), t("12:00")], rules).halfDay).toBe(false);
+      expect(computeDay(D, { ...shift, halfDay: { lateMinutes: 150, timeIn: "13:00" } }, [t("08:00"), t("12:00")], rules).halfDay).toBe(false);
+    });
+    it("uses the customized minutes", () => {
+      const s2: Shift = { ...shift, halfDay: { ...rule, undertimeMinutes: 120 } };
+      expect(computeDay(D, s2, [t("08:00"), t("14:30")], rules).halfDay).toBe(true);
+    });
+    it("is skipped when 1 PM is outside the shift (night shift)", () => {
+      const night: Shift = { start: "22:00", end: "06:00", breakMinutes: 60, halfDay: rule };
+      expect(computeDay(D, night, [t("22:00"), t("23:00")], rules).halfDay).toBe(false);
+    });
+    it("pays half the daily rate", () => {
+      const d = computeDay(D, shift, [t("08:00"), t("12:00")], rules);
+      const r = computePayroll(emp, [{ result: d, dayType: "regular", restDay: false }], opts);
+      expect(r.basicPay).toBe(250);
+      expect(r.lateUndertimeDeduction).toBeCloseTo(60 * (500 / 480), 2);
+      expect(r.daysPresent).toBe(0.5);
+    });
+    it("dashboard marks a half day after an early clock out, not while on duty", () => {
+      const out = liveStatus({ id: "e", name: "A", storeId: "s", shift, restDays: [], punches: [t("08:00"), t("12:00")] }, t("12:30"));
+      expect(out.halfDay).toBe(true);
+      const on = liveStatus({ id: "e", name: "A", storeId: "s", shift, restDays: [], punches: [t("08:00")] }, t("12:30"));
+      expect(on.halfDay).toBeUndefined();
+    });
   });
 });

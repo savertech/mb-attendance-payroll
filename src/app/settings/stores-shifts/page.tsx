@@ -97,12 +97,14 @@ async function saveHalfDay(fd: FormData) {
   const me = await currentAccount();
   if (!me) redirect("/login");
   const late = Number(fd.get("half_day_late_minutes"));
+  const undertime = Number(fd.get("half_day_undertime_minutes"));
   const timeIn = String(fd.get("half_day_time_in") ?? "");
   if (!Number.isInteger(late) || late < 1 || late > 720) back("Half-day rule: late minutes must be a whole number from 1 to 720.", true);
+  if (!Number.isInteger(undertime) || undertime < 1 || undertime > 720) back("Half-day rule: undertime minutes must be a whole number from 1 to 720.", true);
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(timeIn)) back("Half-day rule: enter the half-day time in.", true);
-  await saveHalfDayRule({ lateMinutes: late, timeIn }, me.id);
+  await saveHalfDayRule({ lateMinutes: late, undertimeMinutes: undertime, timeIn }, me.id);
   revalidatePath("/");
-  back(`Half-day rule saved: late more than ${late} minutes = half day from ${fmt12(timeIn)}. Recompute draft payrolls to apply it.`);
+  back(`Half-day rule saved: late more than ${late} minutes = half day from ${fmt12(timeIn)}; undertime more than ${undertime} minutes = half day until ${fmt12(timeIn)}. Recompute draft payrolls to apply it.`);
 }
 
 /** "13:00" → "1:00 PM". */
@@ -194,7 +196,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <input type="checkbox" name="night_diff" defaultChecked={s?.night_diff ?? false} />Night differential
       </label>
       <label className="mini" title="Night differential amount in pesos per whole hour">₱/hour<input name="night_diff_rate" type="number" min={0} step="0.01" defaultValue={s && Number(s.night_diff_rate) > 0 ? Number(s.night_diff_rate).toFixed(2) : ""} placeholder="0.00" className="xs" /></label>
-      <label className="mini nd-check" title={`Half-day rule (bottom of this box): late more than ${halfDayRule.lateMinutes} minutes = half day from ${fmt12(halfDayRule.timeIn)}, half the rate per day`}>
+      <label className="mini nd-check" title={`Half-day rule (bottom of this box): late more than ${halfDayRule.lateMinutes} minutes = half day from ${fmt12(halfDayRule.timeIn)}; undertime more than ${halfDayRule.undertimeMinutes ?? 210} minutes = half day until ${fmt12(halfDayRule.timeIn)}; half the rate per day`}>
         <input type="checkbox" name="half_day" defaultChecked={s?.half_day ?? false} />Half-day rule
       </label>
       {s && <select name="active" defaultValue={s.active ? "1" : "0"} aria-label="Status"><option value="1">In use</option><option value="0">Retired</option></select>}
@@ -236,14 +238,19 @@ export default async function Settings({ searchParams }: { searchParams: Promise
             <li>Any late more than{" "}
               <input name="half_day_late_minutes" type="number" min={1} max={720} step={1} defaultValue={halfDayRule.lateMinutes} className="xs" aria-label="Late minutes for a half day" required />
               {" "}minutes (from the shift start) is a half day of work.</li>
+            <li>Undertime more than{" "}
+              <input name="half_day_undertime_minutes" type="number" min={1} max={720} step={1} defaultValue={halfDayRule.undertimeMinutes ?? 210} className="xs" aria-label="Undertime minutes for a half day" required />
+              {" "}minutes (before the shift end) is considered half day of work.</li>
             <li>Half-day time in is{" "}
               <input name="half_day_time_in" type="time" defaultValue={halfDayRule.timeIn} aria-label="Half-day time in" required />.
-              The half day ends at the shift&apos;s normal end time.</li>
+              A late half day (rule 1) runs from this time to the shift&apos;s normal end time. An undertime half day (rule 2) runs from
+              the shift start to this time.</li>
             <li>A half day gets half of the rate per day.</li>
           </ol>
           <p className="muted">Late, undertime and overtime still count against the half-day schedule: with a 1:00 PM half-day time in,
             a time in at 1:20 PM is 20 minutes late (the store&apos;s grace minutes still apply), leaving before the shift end is undertime,
-            and time after it is overtime. A half day counts as 0.5 day worked. The rule is skipped on a shift whose hours don&apos;t
+            and time after it is overtime. On an undertime half day with an 8:00 AM start, a time out at 12:30 PM is 30 minutes undertime
+            (counted to 1:00 PM). If both rules match, the late rule wins. A half day counts as 0.5 day worked. The rule is skipped on a shift whose hours don&apos;t
             include the half-day time in (for example a night shift).</p>
           <div><button type="submit">Save rule</button></div>
         </form>

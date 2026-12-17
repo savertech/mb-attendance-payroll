@@ -35,7 +35,8 @@ export default async function TimeRecordPrint({ params, searchParams }: {
   const [rec] = tooLong ? [] : await loadTimeRecord({ from: p.from, to: p.to, employeeId });
   const days = rec?.days ?? [];
   const back = new URLSearchParams({ from: p.from, to: p.to, ...(p.store ? { store: p.store } : {}), ...(sp.group ? { group: sp.group } : {}) }).toString();
-  const mayFix = await can(await currentAccount(), "timeRecord.correct");
+  const me = await currentAccount();
+  const [mayFix, mayDelete] = await Promise.all([can(me, "timeRecord.correct"), can(me, "timeRecord.delete")]);
   const punches = days.reduce((a, d) => a + d.punches.length, 0);
 
   return (
@@ -57,7 +58,7 @@ export default async function TimeRecordPrint({ params, searchParams }: {
           {emp.hired_on && <div><span className="muted">Date hired</span><b>{fmt(emp.hired_on)}</b></div>}
         </div>
         <section className="time-record">
-          {tooLong ? <p className="notice error">Choose a range of {TIME_RECORD_MAX_DAYS} days or less.</p> : <TimeRecordTable days={days} fixBack={mayFix ? `/payroll/time-record/${employeeId}?${back}` : undefined} />}
+          {tooLong ? <p className="notice error">Choose a range of {TIME_RECORD_MAX_DAYS} days or less.</p> : <TimeRecordTable days={days} fix={mayFix || mayDelete ? { back: `/payroll/time-record/${employeeId}?${back}`, correct: mayFix, delete: mayDelete } : undefined} />}
         </section>
         <p className="muted small-note">
           {days.length} {days.length === 1 ? "day" : "days"} with punches, {punches} {punches === 1 ? "punch" : "punches"}.

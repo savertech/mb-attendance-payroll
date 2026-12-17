@@ -3,14 +3,16 @@
 import { sql } from "./db";
 import { ensurePunchDirection } from "./punch-direction";
 
-// Same as supabase/migrations/0036_punch_corrections.sql.
+// Same as supabase/migrations/0036_punch_corrections.sql and 0037_punch_deleted.sql.
 const SETUP = `
 alter table punches add column if not exists work_date date;
 alter table punches add column if not exists corrected_by text;
-alter table punches add column if not exists corrected_at timestamptz;`;
+alter table punches add column if not exists corrected_at timestamptz;
+alter table punches add column if not exists deleted_at timestamptz;
+alter table punches add column if not exists deleted_by text;`;
 
 const g = globalThis as unknown as { __punchCorrectionsSetup?: Promise<unknown> };
-/** Makes sure punches.work_date / corrected_by / corrected_at (and punches.direction) exist. */
+/** Makes sure punches.work_date / corrected_by / corrected_at / deleted_at / deleted_by (and punches.direction) exist. */
 export function ensurePunchCorrections(): Promise<unknown> {
   g.__punchCorrectionsSetup ??= Promise.all([ensurePunchDirection(), sql.unsafe(SETUP)]).catch((e) => {
     g.__punchCorrectionsSetup = undefined;
@@ -29,7 +31,8 @@ export function daysFrom(rows: readonly { punched_at: Date; work_date?: string |
   return m;
 }
 
-export const PUNCH_FIXES = ["in", "out", "unmark", "prev", "next", "reset"] as const;
+/** "delete" / "restore" mark the punch deleted (punches.deleted_at) or not; every other fix changes direction / work day. */
+export const PUNCH_FIXES = ["in", "out", "unmark", "prev", "next", "reset", "delete", "restore"] as const;
 export type PunchFix = (typeof PUNCH_FIXES)[number];
 export const isPunchFix = (v: unknown): v is PunchFix => PUNCH_FIXES.includes(v as PunchFix);
 
@@ -49,6 +52,7 @@ export function applyFix(
     case "in": case "out": return { ...now, direction: fix };
     case "unmark": return { ...now, direction: null };
     case "reset": return { ...now, workDate: null };
+    case "delete": case "restore": return { ...now };
     case "prev": case "next": {
       const to = shift(day, fix === "prev" ? -1 : 1);
       if (to < shift(cal, -1) || to > shift(cal, 1)) return null;

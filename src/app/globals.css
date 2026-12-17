@@ -606,3 +606,5 @@ tr.selected td { background: var(--chip); }
 }
 .punch-fix-menu form { margin: 0; }
 .punch-fix-menu button { width: 100%; text-align: left; white-space: nowrap; }
+.punch-deleted { white-space: nowrap; margin-top: 2px; }
+.punch-deleted form { display: inline; margin-left: 6px; }

@@ -50,7 +50,7 @@ export async function loadBoard(now = new Date(), storeId?: string) {
       order by e.last_name, e.first_name`,
     sql<{ employee_id: string; punched_at: Date; store_id: string | null; direction: string | null; work_date: string | null }[]>`
       select p.employee_id, p.punched_at, coalesce(p.store_id, d.store_id) as store_id, p.direction, p.work_date::text from punches p left join devices d on d.id = p.device_id
-      where p.employee_id in (${activeIds}) and p.punched_at >= ${since} and p.punched_at <= ${now}
+      where p.employee_id in (${activeIds}) and p.deleted_at is null and p.punched_at >= ${since} and p.punched_at <= ${now}
       order by p.punched_at`,
     sql<{ employee_id: string; work_date: string; start_time: string | null; end_time: string | null; break_minutes: number | null; shift_name: string | null; half_day: boolean | null }[]>`
       select o.employee_id, o.work_date::text, s.start_time::text, s.end_time::text, s.break_minutes, s.name as shift_name, s.half_day

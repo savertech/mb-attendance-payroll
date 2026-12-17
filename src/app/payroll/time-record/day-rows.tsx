@@ -29,9 +29,24 @@ type Fix = { fix: string; label: string };
  * work day before or after (a punch stays within a day of its own date). Each choice is its own form, because a server
  * action form does not send which button was clicked.
  */
-function PunchFix({ punch, day, back }: { punch: TimeRecordDay["punches"][number]; day: string; back: string }) {
+/** What the signed-in account may do on Time Record, and the page to come back to. */
+export type FixRights = { back: string; correct: boolean; delete: boolean };
+
+function FixForm({ id, day, back, fix, label, danger }: { id: string; day: string; back: string; fix: string; label: string; danger?: boolean }) {
+  return (
+    <form action={correctPunch}>
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="day" value={day} />
+      <input type="hidden" name="back" value={back} />
+      <input type="hidden" name="fix" value={fix} />
+      <button type="submit" className={`${danger ? "danger" : "secondary"} small-btn`}>{label}</button>
+    </form>
+  );
+}
+
+function PunchFix({ punch, day, rights }: { punch: TimeRecordDay["punches"][number]; day: string; rights: FixRights }) {
   const cal = manilaDate(punch.at);
-  const fixes: Fix[] = [
+  const fixes: Fix[] = !rights.correct ? [] : [
     ...(punch.direction !== "in" ? [{ fix: "in", label: "Make it the time in" }] : []),
     ...(punch.direction !== "out" ? [{ fix: "out", label: "Make it the time out" }] : []),
     ...(punch.direction ? [{ fix: "unmark", label: "Clear time in / out mark" }] : []),
@@ -39,19 +54,13 @@ function PunchFix({ punch, day, back }: { punch: TimeRecordDay["punches"][number
     ...(addDays(day, 1) <= addDays(cal, 1) ? [{ fix: "next", label: `Move to ${shortDay(addDays(day, 1))} (day after)` }] : []),
     ...(punch.moved ? [{ fix: "reset", label: "Back to its automatic day" }] : []),
   ];
+  if (fixes.length === 0 && !rights.delete) return null;
   return (
     <details className="punch-fix no-print">
       <summary title="Correct this punch">Fix</summary>
       <div className="punch-fix-menu">
-        {fixes.map((f) => (
-          <form key={f.fix} action={correctPunch}>
-            <input type="hidden" name="id" value={punch.id} />
-            <input type="hidden" name="day" value={day} />
-            <input type="hidden" name="back" value={back} />
-            <input type="hidden" name="fix" value={f.fix} />
-            <button type="submit" className="secondary small-btn">{f.label}</button>
-          </form>
-        ))}
+        {fixes.map((f) => <FixForm key={f.fix} id={punch.id} day={day} back={rights.back} fix={f.fix} label={f.label} />)}
+        {rights.delete && <FixForm id={punch.id} day={day} back={rights.back} fix="delete" label="Delete this punch" danger />}
       </div>
     </details>
   );
@@ -59,9 +68,10 @@ function PunchFix({ punch, day, back }: { punch: TimeRecordDay["punches"][number
 
 /**
  * One employee's days: Date, Punches, Count, First punch, Last punch, Shift. Used inline and on the printable page.
- * With fixBack (the page's address) each punch gets a Fix menu to correct it.
+ * With fix (the page's address and the account's rights) each punch gets a Fix menu to correct or delete it, and
+ * deleted punches are listed struck through with Restore. Without it (printing), deleted punches are not shown.
  */
-export function TimeRecordTable({ days, className, fixBack }: { days: TimeRecordDay[]; className?: string; fixBack?: string }) {
+export function TimeRecordTable({ days, className, fix }: { days: TimeRecordDay[]; className?: string; fix?: FixRights }) {
   return (
     <table className={className}>
       <thead><tr><th>Date</th><th>Punches</th><th className="num">Count</th><th>First punch</th><th>Last punch</th><th>Shift</th></tr></thead>
@@ -79,10 +89,16 @@ export function TimeRecordTable({ days, className, fixBack }: { days: TimeRecord
                 return (
                   <span key={i}>
                     <span className="punch">{i > 0 && ", "}<PunchTime at={x.at} day={r.date} />{note && <span className="muted"> ({note})</span>}</span>
-                    {fixBack && <PunchFix punch={x} day={r.date} back={fixBack} />}
+                    {fix && <PunchFix punch={x} day={r.date} rights={fix} />}
                   </span>
                 );
               })}
+              {fix && r.deleted.map((x) => (
+                <div key={x.id} className="punch-deleted no-print">
+                  <s><PunchTime at={x.at} day={r.date} /></s> <span className="muted">(deleted{x.deletedBy ? ` by ${x.deletedBy}` : ""})</span>
+                  {fix.delete && <FixForm id={x.id} day={r.date} back={fix.back} fix="restore" label="Restore" />}
+                </div>
+              ))}
               {r.repeats > 0 && <div className="muted no-print">{r.repeats} repeat {r.repeats === 1 ? "tap" : "taps"} not shown</div>}
             </td>
             <td className="num">{r.punches.length}</td>

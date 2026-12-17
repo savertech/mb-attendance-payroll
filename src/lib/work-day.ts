@@ -1,7 +1,7 @@
 // Work day of a punch: the date whose shift the punch belongs to. An overnight shift (e.g. 7 PM Dec 1 to 5 AM Dec 2)
 // belongs to the date it starts, so its after-midnight time out is listed on Dec 1, the same day payroll pays it on.
 import { sql } from "./db";
-import { dropRepeatPunches, manilaDate, matchShift, shiftBounds, type PunchMarks, type Shift } from "./attendance";
+import { dropRepeatPunches, manilaDate, REPEAT_PUNCH_MINUTES, matchShift, shiftBounds, type PunchMarks, type Shift } from "./attendance";
 import { autoMatchCandidates } from "./attendance-settings";
 import type { PunchDays } from "./punch-corrections";
 import { dayOfWeek } from "./periods";
@@ -56,7 +56,15 @@ export const OPEN_DAY_HOURS = 16;
 export function workDates(punches: Date[], shiftOn: ShiftOn, marks?: PunchMarks, days?: PunchDays): (p: Date) => string {
   const sorted = [...punches].sort((a, b) => a.getTime() - b.getTime());
   const day = new Map<number, string>();
-  for (const p of sorted) day.set(p.getTime(), days?.get(p.getTime()) ?? workDateOf(p, shiftOn));
+  // A repeat tap (REPEAT_PUNCH_MINUTES or less after the punch before) follows a punch staff moved to another day, so
+  // moving the punch shown on Time Record also moves the hidden repeat taps behind it.
+  const chosen = new Map(days ?? []);
+  for (let i = 1; i < sorted.length; i++) {
+    const t = sorted[i].getTime(), prevT = sorted[i - 1].getTime();
+    if (!chosen.has(t) && chosen.has(prevT) && t - prevT <= REPEAT_PUNCH_MINUTES * 60_000) chosen.set(t, chosen.get(prevT)!);
+  }
+  days = chosen;
+  for (const p of sorted) day.set(p.getTime(), days.get(p.getTime()) ?? workDateOf(p, shiftOn));
   const byDay = new Map<string, Date[]>();
   for (const p of sorted) { const d = day.get(p.getTime())!; (byDay.get(d) ?? byDay.set(d, []).get(d)!).push(p); }
   for (const p of sorted) {

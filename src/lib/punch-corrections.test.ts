@@ -30,6 +30,13 @@ describe("punch corrections", () => {
     expect(computeDay("2026-12-16", am, d16).status).toBe("incomplete");
   });
 
+  it("a repeat tap behind the moved punch moves with it", () => {
+    const repeat = new Date(tout.getTime() + 20_000);
+    const days = daysFrom([{ punched_at: tout, work_date: "2026-12-16" }]);
+    expect(punchesOfWorkDay("2026-12-16", [tin, tout, repeat], every, undefined, days)).toEqual([tin, tout, repeat]);
+    expect(punchesOfWorkDay("2026-12-17", [tin, tout, repeat], every, undefined, days)).toEqual([]);
+  });
+
   it("applyFix: marks, moves within a day of the punch's own date, and back to automatic", () => {
     const now = { direction: null, workDate: null } as const;
     expect(applyFix("out", now, "2026-12-17", "2026-12-17")).toEqual({ direction: "out", workDate: null });

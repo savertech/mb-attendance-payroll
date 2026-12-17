@@ -5,9 +5,9 @@ import { manilaDate, manilaTime } from "@/lib/attendance";
 import { hm, MAX_REPORT_DAYS } from "@/lib/reports";
 import { onDutyByDay, type PunchRow } from "@/lib/on-duty-report";
 import { isDate } from "@/lib/week";
-import { loadShiftOn, workDateOf } from "@/lib/work-day";
+import { chosenDays, loadShiftOn, workDateOf } from "@/lib/work-day";
 import { PrintButton } from "../../payroll/[id]/payslip/[employeeId]/print-button";
-import { ensurePunchCorrections } from "@/lib/punch-corrections";
+import { daysFrom, ensurePunchCorrections } from "@/lib/punch-corrections";
 import { cutoffs } from "../undertime-overtime/params";
 
 export const dynamic = "force-dynamic";
@@ -31,8 +31,8 @@ export default async function OnDutyReport({ searchParams }: { searchParams: Pro
 
   const stores = await sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`;
   await ensurePunchCorrections();
-  const raw = await sql<{ employee_id: string; name: string; employee_no: string; store: string; punched_at: Date }[]>`
-    select p.employee_id, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, p.punched_at
+  const raw = await sql<{ employee_id: string; name: string; employee_no: string; store: string; punched_at: Date; work_date: string | null }[]>`
+    select p.employee_id, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, p.punched_at, p.work_date::text
     from punches p join employees e on e.id = p.employee_id join stores s on s.id = e.store_id
     where p.deleted_at is null and p.punched_at >= ${manilaTime(from, "00:00", -1)} and p.punched_at < ${manilaTime(to, "00:00", 2)} and p.punched_at <= ${now}
       ${store ? sql`and e.store_id = ${store}` : sql``}`;
@@ -42,7 +42,12 @@ export default async function OnDutyReport({ searchParams }: { searchParams: Pro
   for (const r of rows) (punchesBy.get(r.employeeId) ?? punchesBy.set(r.employeeId, []).get(r.employeeId)!).push(r.punchedAt);
   const shiftOnFor = await loadShiftOn([...punchesBy.keys()], addDays(from, -2), addDays(to, 2), (id) => punchesBy.get(id) ?? []);
   const shiftOnBy = new Map<string, ReturnType<typeof shiftOnFor>>();
-  const workDate = (r: PunchRow) => workDateOf(r.punchedAt, shiftOnBy.get(r.employeeId) ?? shiftOnBy.set(r.employeeId, shiftOnFor(r.employeeId)).get(r.employeeId)!);
+  // Punches moved to another work day on Payroll → Time Record (with their repeat taps) count on that day.
+  const rawBy = new Map<string, typeof raw[number][]>();
+  for (const r of raw) (rawBy.get(r.employee_id) ?? rawBy.set(r.employee_id, []).get(r.employee_id)!).push(r);
+  const chosenBy = new Map<string, Map<number, string>>();
+  for (const [id, ps] of punchesBy) chosenBy.set(id, chosenDays(ps, daysFrom(rawBy.get(id) ?? [])));
+  const workDate = (r: PunchRow) => chosenBy.get(r.employeeId)?.get(r.punchedAt.getTime()) ?? workDateOf(r.punchedAt, shiftOnBy.get(r.employeeId) ?? shiftOnBy.set(r.employeeId, shiftOnFor(r.employeeId)).get(r.employeeId)!);
   const days = onDutyByDay(rows.filter((r) => { const d = workDate(r); return d >= from && d <= to; }), now, workDate);
 
   const { cur } = cutoffs(await loadCutoffRules());

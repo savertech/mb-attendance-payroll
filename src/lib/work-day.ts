@@ -43,6 +43,21 @@ export function workDateOf(p: Date, shiftOn: ShiftOn): string {
   return best;
 }
 
+/**
+ * Work days chosen by staff on Payroll → Time Record, plus the repeat taps behind them: a punch REPEAT_PUNCH_MINUTES
+ * or less after a moved punch follows it, so moving the punch shown on Time Record also moves the hidden repeat taps.
+ */
+export function chosenDays(punches: Date[], days?: PunchDays): Map<number, string> {
+  const chosen = new Map(days ?? []);
+  if (chosen.size === 0) return chosen;
+  const sorted = [...punches].sort((a, b) => a.getTime() - b.getTime());
+  for (let i = 1; i < sorted.length; i++) {
+    const t = sorted[i].getTime(), prevT = sorted[i - 1].getTime();
+    if (!chosen.has(t) && chosen.has(prevT) && t - prevT <= REPEAT_PUNCH_MINUTES * 60_000) chosen.set(t, chosen.get(prevT)!);
+  }
+  return chosen;
+}
+
 /** How long a time in on a day with no shift stays open for its time out after midnight (same as the dashboard). */
 export const OPEN_DAY_HOURS = 16;
 
@@ -56,14 +71,7 @@ export const OPEN_DAY_HOURS = 16;
 export function workDates(punches: Date[], shiftOn: ShiftOn, marks?: PunchMarks, days?: PunchDays): (p: Date) => string {
   const sorted = [...punches].sort((a, b) => a.getTime() - b.getTime());
   const day = new Map<number, string>();
-  // A repeat tap (REPEAT_PUNCH_MINUTES or less after the punch before) follows a punch staff moved to another day, so
-  // moving the punch shown on Time Record also moves the hidden repeat taps behind it.
-  const chosen = new Map(days ?? []);
-  for (let i = 1; i < sorted.length; i++) {
-    const t = sorted[i].getTime(), prevT = sorted[i - 1].getTime();
-    if (!chosen.has(t) && chosen.has(prevT) && t - prevT <= REPEAT_PUNCH_MINUTES * 60_000) chosen.set(t, chosen.get(prevT)!);
-  }
-  days = chosen;
+  days = chosenDays(sorted, days);
   for (const p of sorted) day.set(p.getTime(), days.get(p.getTime()) ?? workDateOf(p, shiftOn));
   const byDay = new Map<string, Date[]>();
   for (const p of sorted) { const d = day.get(p.getTime())!; (byDay.get(d) ?? byDay.set(d, []).get(d)!).push(p); }

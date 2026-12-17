@@ -2,6 +2,7 @@ import { ensureHalfDay, halfDayOf, loadHalfDayRule } from "./half-day";
 import { sql } from "./db";
 import { ensurePunchStore } from "./punch-store-column";
 import { ensurePunchDirection, marksFrom } from "./punch-direction";
+import { daysFrom, ensurePunchCorrections } from "./punch-corrections";
 import { liveStatus, type BoardEmployee, type BoardRow } from "./board";
 import { autoMatchCandidates } from "./attendance-settings";
 import { manilaDate } from "./attendance";
@@ -30,7 +31,7 @@ const hhmm = (t: string) => t.slice(0, 5);
 
 /** Load every active employee with their shift and recent punches, and compute live status. */
 export async function loadBoard(now = new Date(), storeId?: string) {
-  await Promise.all([ensurePunchStore(), ensureStoreBoardOrder(), ensurePunchDirection(), ensureHalfDay()]);
+  await Promise.all([ensurePunchStore(), ensureStoreBoardOrder(), ensurePunchDirection(), ensurePunchCorrections(), ensureHalfDay()]);
   const today = manilaDate(now);
   // From the start of yesterday (Manila), so a shift or open day that began yesterday is seen whole.
   const since = new Date(now.getTime() - 48 * 3600_000);
@@ -47,8 +48,8 @@ export async function loadBoard(now = new Date(), storeId?: string) {
       from employees e left join shifts s on s.id = e.shift_id
       where e.active ${storeId ? sql`and e.store_id = ${storeId}` : sql``}
       order by e.last_name, e.first_name`,
-    sql<{ employee_id: string; punched_at: Date; store_id: string | null; direction: string | null }[]>`
-      select p.employee_id, p.punched_at, coalesce(p.store_id, d.store_id) as store_id, p.direction from punches p left join devices d on d.id = p.device_id
+    sql<{ employee_id: string; punched_at: Date; store_id: string | null; direction: string | null; work_date: string | null }[]>`
+      select p.employee_id, p.punched_at, coalesce(p.store_id, d.store_id) as store_id, p.direction, p.work_date::text from punches p left join devices d on d.id = p.device_id
       where p.employee_id in (${activeIds}) and p.punched_at >= ${since} and p.punched_at <= ${now}
       order by p.punched_at`,
     sql<{ employee_id: string; work_date: string; start_time: string | null; end_time: string | null; break_minutes: number | null; shift_name: string | null; half_day: boolean | null }[]>`
@@ -80,6 +81,7 @@ export async function loadBoard(now = new Date(), storeId?: string) {
       ),
       punches: (punchesBy.get(e.id) ?? []).map((p) => new Date(p.punched_at)),
       marks: marksFrom(punchesBy.get(e.id) ?? []),
+      days: daysFrom(punchesBy.get(e.id) ?? []),
       autoShifts,
     };
     const row = liveStatus(be, now, grace.get(e.store_id) ?? 15);

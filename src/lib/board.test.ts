@@ -106,3 +106,21 @@ describe("early time in after an overnight shift the day before", () => {
     }
   });
 });
+
+describe("punches moved on Time Record", () => {
+  // Anne Apalla: 8 AM-6 PM daily, straight duty 1:12 PM Dec 16 to 4:01 AM Dec 17 (with a repeat tap), 4:01 AM moved to Dec 16.
+  const am = { start: "08:00", end: "18:00", breakMinutes: 60 };
+  const tin = manilaTime("2026-12-16", "13:12");
+  const tout = manilaTime("2026-12-17", "04:01");
+  const rep = new Date(tout.getTime() + 20_000);
+  const emp = { id: "a", name: "Anne", storeId: "s", shift: am, restDays: [], punches: [tin, tout, rep] };
+  it("without the move, 4:01 AM is today's time in", () => {
+    const r = liveStatus(emp, manilaTime("2026-12-17", "21:43"));
+    expect(r.status).toBe("on_duty");
+  });
+  it("after the move (repeat tap follows), today has no time in", () => {
+    const r = liveStatus({ ...emp, days: new Map([[tout.getTime(), "2026-12-16"]]) }, manilaTime("2026-12-17", "21:43"));
+    expect(r.status).toBe("absent");
+    expect(r.timeIn).toBeNull();
+  });
+});

@@ -1,5 +1,6 @@
 // Live "who is on duty" status for the dashboard. Pure logic; data comes from src/lib/queries.ts.
-import { workDateOf } from "./work-day";
+import { chosenDays, workDateOf } from "./work-day";
+import type { PunchDays } from "./punch-corrections";
 import { dropRepeatPunches, halfDayEnd, halfDayStart, manilaDate, matchShift, pickInOut, punchesForShift, shiftBounds, type PunchMarks, type Shift } from "./attendance";
 
 export type LiveStatus = "on_duty" | "clocked_out" | "late_not_in" | "absent" | "scheduled" | "day_off";
@@ -15,6 +16,8 @@ export interface BoardEmployee {
   punches: Date[];
   /** Staff entries marked time in / time out (Manual Time Entry), by punch time in ms. */
   marks?: PunchMarks;
+  /** Punches moved to another work day on Payroll → Time Record, by punch time in ms. */
+  days?: PunchDays;
   /** Shifts to match punches against when "Switch to the matching shift" is on (empty = off). */
   autoShifts?: Shift[];
 }
@@ -68,17 +71,21 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
   // Yesterday's work may still be running past midnight, or may have ended with a time out after midnight.
   let date = today;
   let shift = shiftOn(e, today);
-  const past = e.punches.filter((p) => p <= now);
-  let punches = past;
   const y = addDays(today, -1);
+  // Punches staff moved to another work day (Payroll → Time Record) count only on that day; ones moved to a day
+  // before yesterday are left out here.
+  const chosen = chosenDays(e.punches, e.days);
+  const keepFor = (d: string) => new Set([...chosen].filter(([, v]) => v === d).map(([k]) => k));
+  const past = e.punches.filter((p) => p <= now && (!chosen.has(p.getTime()) || chosen.get(p.getTime())! >= y));
+  let punches = past;
   const ys = shiftOn(e, y);
   if (ys) {
     const yb = shiftBounds(y, ys);
     const from = yb.start.getTime() - 4 * 60 * MIN, to = yb.end.getTime() + 8 * 60 * MIN;
     // Only punches whose work day is yesterday (work-day.ts): an early time in for today's shift that falls inside
     // yesterday's window (e.g. 8:24 AM after a 3 PM–1 AM shift) belongs to today, the same as Time Record and payroll.
-    const ofYesterday = (p: Date) => workDateOf(p, (d) => shiftOn(e, d)) === y;
-    const yPunches = punchesForShift(y, ys, past.filter(ofYesterday), e.marks);
+    const ofYesterday = (p: Date) => (chosen.get(p.getTime()) ?? workDateOf(p, (d) => shiftOn(e, d))) === y;
+    const yPunches = punchesForShift(y, ys, past.filter(ofYesterday), e.marks, keepFor(y));
     const overnight = ys.end <= ys.start;
     // An overnight shift stays on the board until 8 hours after it ends; any other shift only while still clocked in.
     if (yPunches.length > 0 && now.getTime() <= to && (overnight || dutyFrom(yPunches, e.marks).onDuty)) {
@@ -86,7 +93,7 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
       shift = ys;
     } else if (yPunches.length > 0) {
       // Yesterday's shift is over: its after-midnight time out belongs to yesterday, not to a new day today.
-      punches = past.filter((p) => p.getTime() < from || p.getTime() > to || !ofYesterday(p));
+      punches = past.filter((p) => chosen.has(p.getTime()) ? chosen.get(p.getTime()) !== y : p.getTime() < from || p.getTime() > to || !ofYesterday(p));
     }
   } else {
     // No shift yesterday: someone who clocked in yesterday and hasn't clocked out is still at work after midnight,
@@ -112,6 +119,8 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
       if (!d.onDuty) punches = past.filter((p) => !inSession(p));
     }
   }
+  // A punch moved to another work day than the one shown here doesn't count on it.
+  punches = punches.filter((p) => !chosen.has(p.getTime()) || chosen.get(p.getTime()) === date);
   if (!shift) {
     const offLabel = e.shift || e.schedule?.[date] === null ? "Day off" : "No shift";
     // Someone with no shift (or on a day off) who clocked in today is still at work: count them.
@@ -125,7 +134,7 @@ export function liveStatus(e: BoardEmployee, now: Date, graceMinutes = 15): Boar
   const shiftName = shift.name ?? null;
 
   const { start, end } = shiftBounds(date, shift);
-  const ps = punchesForShift(date, shift, punches, e.marks).sort((a, b) => a.getTime() - b.getTime());
+  const ps = punchesForShift(date, shift, punches, e.marks, keepFor(date)).sort((a, b) => a.getTime() - b.getTime());
   if (ps.length === 0) {
     const late = Math.floor((now.getTime() - start.getTime()) / MIN);
     if (now > end) return { ...base, shiftName, status: "absent", businessDate: date, shiftLabel: label };

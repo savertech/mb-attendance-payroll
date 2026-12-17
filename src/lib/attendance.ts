@@ -100,13 +100,14 @@ export function dropRepeatPunches(punches: Date[], windowMinutes = REPEAT_PUNCH_
 
 /**
  * Punches that belong to a shift, sorted, repeats left out: from 4h before shift start up to 8h after shift end.
- * Lets overnight shifts and late OT stay on the right business day.
+ * Lets overnight shifts and late OT stay on the right business day. Punches in `keep` (moved to this day by staff on
+ * Payroll → Time Record) count even outside that window.
  */
-export function punchesForShift(date: string, shift: Shift, punches: Date[], marks?: PunchMarks): Date[] {
+export function punchesForShift(date: string, shift: Shift, punches: Date[], marks?: PunchMarks, keep?: ReadonlySet<number>): Date[] {
   const { start, end } = shiftBounds(date, shift);
   const from = start.getTime() - 4 * 60 * MIN;
   const to = end.getTime() + 8 * 60 * MIN;
-  return dropRepeatPunches(punches.filter((p) => p.getTime() >= from && p.getTime() <= to), REPEAT_PUNCH_MINUTES, marks);
+  return dropRepeatPunches(punches.filter((p) => (p.getTime() >= from && p.getTime() <= to) || keep?.has(p.getTime())), REPEAT_PUNCH_MINUTES, marks);
 }
 
 /**
@@ -181,6 +182,7 @@ export function computeDay(
   rules: AttendanceRules = DEFAULT_RULES,
   approvedOvertimeMinutes = 0,
   marks?: PunchMarks,
+  keep?: ReadonlySet<number>,
 ): DayResult {
   const { start, end } = shiftBounds(date, shift);
   const scheduledMinutes = minutes(start, end) - shift.breakMinutes;
@@ -199,7 +201,7 @@ export function computeDay(
     overtimeNightDiffMinutes: 0,
     halfDay: false,
   };
-  const sorted = punchesForShift(date, shift, punches, marks).sort((x, y) => x.getTime() - y.getTime());
+  const sorted = punchesForShift(date, shift, punches, marks, keep).sort((x, y) => x.getTime() - y.getTime());
   if (sorted.length === 0) return base;
   // Pay uses only the first punch (time in) and the last (time out); punches in between are not read as breaks.
   // Staff entries marked time in / time out decide which is which (pickInOut).

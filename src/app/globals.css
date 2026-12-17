@@ -594,3 +594,15 @@ details.store-picker summary::-webkit-details-marker { display: none; }
 .pay-group-form:has(select[name="kind"] option[value="semi_monthly"]:checked) .weekly-only { display: none; }
 .pay-group-form .check-label { flex-direction: row; align-items: center; gap: 6px; }
 tr.selected td { background: var(--chip); }
+
+/* Time Record: "Fix" menu under each punch (mark as time in / out, move to the day before / after) */
+.punch-fix { display: inline; margin-left: 4px; }
+.punch-fix[open] { display: block; margin: 4px 0; }
+.punch-fix > summary { display: inline; list-style: none; cursor: pointer; font-size: 12px; color: var(--accent); text-decoration: underline; }
+.punch-fix > summary::-webkit-details-marker { display: none; }
+.punch-fix-menu {
+  display: inline-flex; flex-direction: column; gap: 4px; margin-top: 4px;
+  padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+}
+.punch-fix-menu form { margin: 0; }
+.punch-fix-menu button { width: 100%; text-align: left; white-space: nowrap; }

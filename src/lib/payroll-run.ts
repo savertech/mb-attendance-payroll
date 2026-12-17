@@ -4,6 +4,7 @@ import type { TransactionSql } from "postgres";
 import { sql } from "./db";
 import { computeDay, dropRepeatPunches, matchShift, type Shift } from "./attendance";
 import { ensurePunchDirection, marksFrom } from "./punch-direction";
+import { daysFrom, ensurePunchCorrections } from "./punch-corrections";
 import { EMPLOYEE_PAY_GROUP, ensurePayGroups } from "./pay-groups";
 import { loadActiveShifts, loadAutoMatchShift } from "./attendance-settings";
 import { ensureShiftNightDiff, nightDiffRateOf } from "./shift-night-diff";
@@ -148,9 +149,9 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
   if (ids.length === 0) return { dayRows: [], itemRows: [], warnings: 0 };
 
   const [punches, overrides, ot, holidays, advances, deductions, activeShifts, autoOn, holidayDecisions] = await Promise.all([
-    sql<{ employee_id: string; punched_at: Date; direction: string | null }[]>`
-      select employee_id, punched_at, direction from punches
-      where employee_id = any(${ids}::uuid[]) and punched_at between ${new Date(from)} and ${new Date(to)}`,
+    ensurePunchCorrections().then(() => sql<{ employee_id: string; punched_at: Date; direction: string | null; work_date: string | null }[]>`
+      select employee_id, punched_at, direction, work_date::text from punches
+      where employee_id = any(${ids}::uuid[]) and punched_at between ${new Date(from)} and ${new Date(to)}`),
     sql<{ employee_id: string; work_date: string; shift_name: string | null; start_time: string | null; end_time: string | null; break_minutes: number | null; night_diff: boolean | null; night_diff_rate: string | null; half_day: boolean | null }[]>`
       select o.employee_id, o.work_date::text, s.name as shift_name, s.start_time::text, s.end_time::text, s.break_minutes, s.night_diff, s.night_diff_rate::text, s.half_day
       from schedule_overrides o left join shifts s on s.id = o.shift_id
@@ -204,6 +205,8 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
     const myPunches = (punchesBy.get(e.id) ?? []).map((p) => new Date(p.punched_at));
     // Staff entries marked time in / time out (Manual Time Entry) decide the day's first and last punch.
     const myMarks = marksFrom(punchesBy.get(e.id) ?? []);
+    // Punches moved to another work day on Payroll → Time Record.
+    const myDays = daysFrom(punchesBy.get(e.id) ?? []);
     const myOverrides = overridesBy.get(e.id) ?? [];
     const myOt = otBy.get(e.id) ?? [];
     const myShiftOn = shiftOnFor(e.id);
@@ -220,7 +223,7 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
         // Day off with no shift: count only if they actually worked (uses the regular shift if any).
         if (!e.start_time || !e.end_time) {
           // Punches of this work day only: an overnight time out from the day before is not a clock-in on this day.
-          const ps = dropRepeatPunches(punchesOfWorkDay(date, myPunches, myShiftOn, myMarks).sort((a, b) => a.getTime() - b.getTime()), undefined, myMarks);
+          const ps = dropRepeatPunches(punchesOfWorkDay(date, myPunches, myShiftOn, myMarks, myDays).sort((a, b) => a.getTime() - b.getTime()), undefined, myMarks);
           if (ps.length) scheduleNotes.push(`${fmtDay(date)}: scheduled day off but clocked in at ${fmtT(ps[0])}. No regular shift is set for this employee, so it is not paid. Set a shift for that day in Schedule.`);
           // Still save the day, so a row from an earlier compute (when the day had a shift) doesn't stay on the payslip
           // as "Present" with no pay.
@@ -244,7 +247,7 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
       shift.halfDay = halfDayOf(ov?.start_time ? ov.half_day : e.half_day, halfDayRule);
       // Worked a different shift than scheduled (e.g. Closing instead of Opening): count it against that shift when the
       // setting is on, and always list it on the payroll page.
-      const dayPunches = punchesOfWorkDay(date, myPunches, myShiftOn, myMarks);
+      const dayPunches = punchesOfWorkDay(date, myPunches, myShiftOn, myMarks, myDays);
       if (!off && activeShifts.length) {
         const m = matchShift(date, shift, activeShifts, dayPunches, myMarks);
         if (m.switched) {
@@ -255,7 +258,9 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
         }
       }
       const approved = myOt.filter((o) => o.work_date === date).reduce((a, o) => a + o.minutes, 0);
-      const result = computeDay(date, shift, dayPunches, { graceMinutes: e.grace_minutes, minOvertimeMinutes: e.min_overtime_minutes }, approved, myMarks);
+      // A punch moved to this day counts even outside the shift's usual window (e.g. a straight duty's 4 AM time out).
+      const moved = new Set(dayPunches.filter((p) => myDays.get(p.getTime()) === date).map((p) => p.getTime()));
+      const result = computeDay(date, shift, dayPunches, { graceMinutes: e.grace_minutes, minOvertimeMinutes: e.min_overtime_minutes }, approved, myMarks, moved);
       const hol = holidays.find((h) => h.holiday_date === date && (!h.store_id || h.store_id === e.store_id));
       // No automatic holiday rate: every day is paid as a regular day, plus the holiday pay amount payroll staff
       // entered and approved for that employee-day (Payroll → Holiday pay).

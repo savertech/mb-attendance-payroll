@@ -6,6 +6,9 @@ import { loadTimeRecord, TIME_RECORD_MAX_DAYS } from "@/lib/time-record";
 import { TableSearch } from "../../table-search";
 import { cutoffs, readParams } from "../../reports/undertime-overtime/params";
 import { TimeRecordTable } from "./day-rows";
+import { currentAccount } from "@/lib/accounts";
+import { can } from "@/lib/permissions";
+import { looksLikeProblem } from "@/lib/notice";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +24,7 @@ export default async function TimeRecord({ searchParams }: { searchParams: Promi
   const stores = await sql<{ id: string; name: string }[]>`select id::text, name from stores where active order by name`;
   const emps = tooLong ? [] : await loadTimeRecord({ from: p.from, to: p.to, storeId: p.store || undefined, payGroupId: group?.id });
 
+  const mayFix = await can(await currentAccount(), "timeRecord.correct");
   const { cur, prev } = cutoffs(rules);
   const qs = (o: Partial<Record<string, string>> = {}) => new URLSearchParams({ from: p.from, to: p.to, ...(p.store ? { store: p.store } : {}), ...(group ? { group: group.id } : {}), ...o }).toString();
 
@@ -31,6 +35,13 @@ export default async function TimeRecord({ searchParams }: { searchParams: Promi
         Punches {REPEAT_PUNCH_MINUTES} minutes or less after the one before are treated as repeat taps and not shown.
         Payroll uses only the first punch as time in and the last punch as time out. A shift that crosses midnight (for example 7 PM to 5 AM) is listed on the date it starts, the same day payroll pays it on.
       </p>
+      {sp.msg && <p className={`notice no-print ${looksLikeProblem(sp.msg) ? "error" : "success"}`}>{sp.msg}</p>}
+      {mayFix && (
+        <p className="muted small-note no-print">
+          A punch read on the wrong day or as the wrong one (for example a straight duty&apos;s 4 AM time out listed as the next day&apos;s time in):
+          open the employee, click <b>Fix</b> beside the punch, and move it to the day before or make it the time out. Then recompute the draft payroll.
+        </p>
+      )}
       <form className="toolbar no-print" key={qs()}>
         <label>From<input type="date" name="from" defaultValue={p.from} required /></label>
         <label>To<input type="date" name="to" defaultValue={p.to} required /></label>
@@ -63,11 +74,11 @@ export default async function TimeRecord({ searchParams }: { searchParams: Promi
                 {emps.map((e) => (
                   <tr key={e.id} data-search={`${e.name} ${e.employeeNo} ${e.store}`.toLowerCase()}>
                     <td>
-                      <details>
+                      <details open={sp.open === e.id}>
                         <summary><b>{e.name}</b> <span className="muted">{e.employeeNo}</span>{!e.active && <span className="chip">Resigned</span>}
                           <div className="no-print view-link"><Link className="link small-note" href={`/payroll/time-record/${e.id}?${qs()}`}>View / Print</Link></div>
                         </summary>
-                        <TimeRecordTable days={e.days} className="days-detail" />
+                        <TimeRecordTable days={e.days} className="days-detail" fixBack={mayFix ? `/payroll/time-record?${qs({ open: e.id })}` : undefined} />
                       </details>
                     </td>
                     <td>{e.store}</td>

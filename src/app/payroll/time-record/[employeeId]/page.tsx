@@ -8,6 +8,9 @@ import { loadTimeRecord, TIME_RECORD_MAX_DAYS } from "@/lib/time-record";
 import { PrintButton } from "../../[id]/payslip/[employeeId]/print-button";
 import { readParams } from "../../../reports/undertime-overtime/params";
 import { TimeRecordTable } from "../day-rows";
+import { currentAccount } from "@/lib/accounts";
+import { can } from "@/lib/permissions";
+import { looksLikeProblem } from "@/lib/notice";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +35,7 @@ export default async function TimeRecordPrint({ params, searchParams }: {
   const [rec] = tooLong ? [] : await loadTimeRecord({ from: p.from, to: p.to, employeeId });
   const days = rec?.days ?? [];
   const back = new URLSearchParams({ from: p.from, to: p.to, ...(p.store ? { store: p.store } : {}), ...(sp.group ? { group: sp.group } : {}) }).toString();
+  const mayFix = await can(await currentAccount(), "timeRecord.correct");
   const punches = days.reduce((a, d) => a + d.punches.length, 0);
 
   return (
@@ -40,6 +44,7 @@ export default async function TimeRecordPrint({ params, searchParams }: {
         <Link href={`/payroll/time-record?${back}`} className="muted">← Time Record</Link>
         <PrintButton />
       </div>
+      {sp.msg && <p className={`notice no-print ${looksLikeProblem(sp.msg) ? "error" : "success"}`}>{sp.msg}</p>}
       <article className="payslip">
         <header>
           <div><b>TIME RECORD</b><div className="muted">{emp.store}</div></div>
@@ -52,7 +57,7 @@ export default async function TimeRecordPrint({ params, searchParams }: {
           {emp.hired_on && <div><span className="muted">Date hired</span><b>{fmt(emp.hired_on)}</b></div>}
         </div>
         <section className="time-record">
-          {tooLong ? <p className="notice error">Choose a range of {TIME_RECORD_MAX_DAYS} days or less.</p> : <TimeRecordTable days={days} />}
+          {tooLong ? <p className="notice error">Choose a range of {TIME_RECORD_MAX_DAYS} days or less.</p> : <TimeRecordTable days={days} fixBack={mayFix ? `/payroll/time-record/${employeeId}?${back}` : undefined} />}
         </section>
         <p className="muted small-note">
           {days.length} {days.length === 1 ? "day" : "days"} with punches, {punches} {punches === 1 ? "punch" : "punches"}.

@@ -3,6 +3,7 @@
 import { sql } from "./db";
 import { dropRepeatPunches, manilaDate, matchShift, shiftBounds, type PunchMarks, type Shift } from "./attendance";
 import { autoMatchCandidates } from "./attendance-settings";
+import type { PunchDays } from "./punch-corrections";
 import { dayOfWeek } from "./periods";
 
 const H = 3_600_000;
@@ -50,17 +51,18 @@ export const OPEN_DAY_HOURS = 16;
  * midnight (odd number of punches, last one not marked time out) takes the first punch after midnight as its time out,
  * if it comes within OPEN_DAY_HOURS of the time in and is not inside the next day's own shift window. So 3:25 PM Dec 14
  * and 1:33 AM Dec 15 stay one day, as on the dashboard.
+ * A work day chosen by staff on Payroll → Time Record (days) always wins.
  */
-export function workDates(punches: Date[], shiftOn: ShiftOn, marks?: PunchMarks): (p: Date) => string {
+export function workDates(punches: Date[], shiftOn: ShiftOn, marks?: PunchMarks, days?: PunchDays): (p: Date) => string {
   const sorted = [...punches].sort((a, b) => a.getTime() - b.getTime());
   const day = new Map<number, string>();
-  for (const p of sorted) day.set(p.getTime(), workDateOf(p, shiftOn));
+  for (const p of sorted) day.set(p.getTime(), days?.get(p.getTime()) ?? workDateOf(p, shiftOn));
   const byDay = new Map<string, Date[]>();
   for (const p of sorted) { const d = day.get(p.getTime())!; (byDay.get(d) ?? byDay.set(d, []).get(d)!).push(p); }
   for (const p of sorted) {
     const cal = manilaDate(p);
     const prev = addDays(cal, -1);
-    if (day.get(p.getTime()) !== cal || shiftOn(prev) || marks?.get(p.getTime()) === "in") continue;
+    if (day.get(p.getTime()) !== cal || shiftOn(prev) || marks?.get(p.getTime()) === "in" || days?.has(p.getTime())) continue;
     const mine = byDay.get(cal)!;
     if (mine[0] !== p) continue; // only the first punch of the day can close the day before
     const own = shiftOn(cal);
@@ -72,7 +74,7 @@ export function workDates(punches: Date[], shiftOn: ShiftOn, marks?: PunchMarks)
     byDay.set(prev, [...(byDay.get(prev) ?? []), p]);
     mine.shift();
   }
-  return (p) => day.get(p.getTime()) ?? workDateOf(p, shiftOn);
+  return (p) => day.get(p.getTime()) ?? days?.get(p.getTime()) ?? workDateOf(p, shiftOn);
 }
 
 /**
@@ -80,8 +82,8 @@ export function workDates(punches: Date[], shiftOn: ShiftOn, marks?: PunchMarks)
  * so a punch near the next day's shift (e.g. an 8:24 AM time in after a 3 PM–1 AM shift) was also read as the earlier
  * day's time in, while Time Record showed it only on its own day.
  */
-export function punchesOfWorkDay(date: string, punches: Date[], shiftOn: ShiftOn, marks?: PunchMarks): Date[] {
-  const of = workDates(punches, shiftOn, marks);
+export function punchesOfWorkDay(date: string, punches: Date[], shiftOn: ShiftOn, marks?: PunchMarks, days?: PunchDays): Date[] {
+  const of = workDates(punches, shiftOn, marks, days);
   return punches.filter((p) => of(p) === date);
 }
 

@@ -15,6 +15,7 @@ export const PERMISSIONS = [
   { key: "employees.customRate", label: "Custom Rate Type", hint: "Use \"Custom daily/hourly rate\" on an employee's Rate type. Without it, only rates from Settings → Rates can be picked.", defaultRoles: ["admin", "user"] },
   { key: "cashbond.return", label: "Return Cashbond", hint: "Record or undo a CashBond return on Payroll → CashBond.", defaultRoles: ["admin", "user"] },
   { key: "manualEntry.delete", label: "Delete Manual Time Entry", hint: "Delete a staff-added time entry on Payroll → Manual Time Entry.", defaultRoles: ["admin"] },
+  { key: "timeRecord.correct", label: "Correct Time Record Punches", hint: "Mark a punch as time in or time out, or move it to the day before or after, on Payroll → Time Record.", defaultRoles: ["admin", "user"] },
   { key: "payroll.reopen", label: "Reopen Payroll for changes", hint: "Reopen a finalized payroll on Payroll Cut-off.", defaultRoles: ["admin"] },
 ] as const satisfies readonly { key: string; label: string; hint: string; defaultRoles: readonly Role[] }[];
 

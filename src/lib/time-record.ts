@@ -5,6 +5,7 @@ import { EMPLOYEE_PAY_GROUP, ensurePayGroups } from "./pay-groups";
 import { ensurePunchStore } from "./punch-store-column";
 import { dropRepeatPunches, manilaTime, pickInOut } from "./attendance";
 import { ensurePunchDirection, isPunchDirection, marksFrom, type PunchDirection } from "./punch-direction";
+import { daysFrom, ensurePunchCorrections } from "./punch-corrections";
 import { addDays, loadShiftOn, workDates } from "./work-day";
 
 export const TIME_RECORD_MAX_DAYS = 62;
@@ -16,7 +17,11 @@ export function punchSourceLabel(source: string, method: string | null): string 
   return PUNCH_SOURCE[source] ?? null;
 }
 
-export type TimeRecordPunch = { at: Date; source: string; method: string | null; place: string | null; direction: PunchDirection | null };
+export type TimeRecordPunch = {
+  id: string; at: Date; source: string; method: string | null; place: string | null; direction: PunchDirection | null;
+  /** Moved to this work day by staff (Payroll → Time Record), and who last corrected the punch. */
+  moved: boolean; correctedBy: string | null;
+};
 /** firstPunch / lastPunch follow staff entries marked time in / time out; otherwise first and last by time. */
 /** The day's shift the way payroll picks it (Schedule, else the profile's shift); dayOff when it is a rest day. */
 export type TimeRecordShift = { name: string | null; start: string; end: string } | { dayOff: true } | null;
@@ -28,6 +33,7 @@ export type TimeRecordEmployee = {
 type PunchRow = {
   employee_id: string; name: string; employee_no: string; store: string; active: boolean; hired_on: string | null;
   punched_at: Date; source: string; method: string | null; device_store: string | null; direction: string | null;
+  id: string; work_date: string | null; corrected_by: string | null;
 };
 
 /**
@@ -36,10 +42,11 @@ type PunchRow = {
  * day before `from` is not.
  */
 export async function loadTimeRecord(opts: { from: string; to: string; storeId?: string; employeeId?: string; payGroupId?: string }): Promise<TimeRecordEmployee[]> {
-  await Promise.all([ensurePunchStore(), ensurePunchDirection(), ensurePayGroups()]);
+  await Promise.all([ensurePunchStore(), ensurePunchDirection(), ensurePunchCorrections(), ensurePayGroups()]);
   const rows = await sql<PunchRow[]>`
     select p.employee_id::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, e.active, e.hired_on::text,
-           p.punched_at, p.source, p.method, ds.name as device_store, p.direction
+           p.punched_at, p.source, p.method, ds.name as device_store, p.direction,
+           p.id::text, p.work_date::text, p.corrected_by
     from punches p
     join employees e on e.id = p.employee_id join stores s on s.id = e.store_id
     left join devices d on d.id = p.device_id left join stores ds on ds.id = coalesce(p.store_id, d.store_id)
@@ -63,7 +70,7 @@ export async function loadTimeRecord(opts: { from: string; to: string; storeId?:
     const shiftOn = shiftOnBy.get(r.employee_id) ?? shiftOnBy.set(r.employee_id, shiftOnFor(r.employee_id)).get(r.employee_id)!;
     const mine = rowsBy.get(r.employee_id) ?? [];
     const dayOf = dayOfBy.get(r.employee_id)
-      ?? dayOfBy.set(r.employee_id, workDates(mine.map((x) => new Date(x.punched_at)), shiftOn, marksFrom(mine))).get(r.employee_id)!;
+      ?? dayOfBy.set(r.employee_id, workDates(mine.map((x) => new Date(x.punched_at)), shiftOn, marksFrom(mine), daysFrom(mine))).get(r.employee_id)!;
     const d = dayOf(new Date(r.punched_at));
     if (d < opts.from || d > opts.to) continue;
     const e = emps.get(r.employee_id) ?? emps.set(r.employee_id, {
@@ -86,6 +93,7 @@ export async function loadTimeRecord(opts: { from: string; to: string; storeId?:
         date,
         shift,
         punches: shown.map((x) => ({
+          id: x.id, moved: x.work_date === date, correctedBy: x.corrected_by,
           at: new Date(x.punched_at), source: x.source, method: x.method,
           place: x.device_store && x.device_store !== x.store ? x.device_store : null,
           direction: isPunchDirection(x.direction) ? x.direction : null,

@@ -7,6 +7,7 @@ import { onDutyByDay, type PunchRow } from "@/lib/on-duty-report";
 import { isDate } from "@/lib/week";
 import { loadShiftOn, workDateOf } from "@/lib/work-day";
 import { PrintButton } from "../../payroll/[id]/payslip/[employeeId]/print-button";
+import { ensurePunchCorrections } from "@/lib/punch-corrections";
 import { cutoffs } from "../undertime-overtime/params";
 
 export const dynamic = "force-dynamic";
@@ -29,10 +30,11 @@ export default async function OnDutyReport({ searchParams }: { searchParams: Pro
   const store = /^[0-9a-f-]{36}$/i.test(sp.store ?? "") ? sp.store! : "";
 
   const stores = await sql<{ id: string; name: string }[]>`select id, name from stores where active order by name`;
+  await ensurePunchCorrections();
   const raw = await sql<{ employee_id: string; name: string; employee_no: string; store: string; punched_at: Date }[]>`
     select p.employee_id, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, p.punched_at
     from punches p join employees e on e.id = p.employee_id join stores s on s.id = e.store_id
-    where p.punched_at >= ${manilaTime(from, "00:00", -1)} and p.punched_at < ${manilaTime(to, "00:00", 2)} and p.punched_at <= ${now}
+    where p.deleted_at is null and p.punched_at >= ${manilaTime(from, "00:00", -1)} and p.punched_at < ${manilaTime(to, "00:00", 2)} and p.punched_at <= ${now}
       ${store ? sql`and e.store_id = ${store}` : sql``}`;
   const rows: PunchRow[] = raw.map((r) => ({ employeeId: r.employee_id, name: r.name, employeeNo: r.employee_no, store: r.store, punchedAt: new Date(r.punched_at) }));
   // A shift that crosses midnight counts on the date it starts, like payroll.

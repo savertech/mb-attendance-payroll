@@ -3,6 +3,7 @@ import { randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypt
 import { sql } from "./db";
 import { cookieName } from "./cookie-name";
 import { ensurePunchDirection, type PunchDirection } from "./punch-direction";
+import { ensurePunchCorrections } from "./punch-corrections";
 
 export const KIOSK_COOKIE = cookieName("mb_kiosk");
 const MAX_FAILS = 5;
@@ -75,8 +76,9 @@ export async function kioskPunch(deviceId: string, employeeNo: string, pin: stri
   await sql`update employees set pin_failed_count = 0, pin_locked_until = null where id = ${e.id}`;
 
   const now = new Date();
+  await ensurePunchCorrections();
   const [last] = await sql<{ punched_at: Date }[]>`
-    select punched_at from punches where employee_id = ${e.id} order by punched_at desc limit 1`;
+    select punched_at from punches where employee_id = ${e.id} and deleted_at is null order by punched_at desc limit 1`;
   const duplicate = !!last && now.getTime() - new Date(last.punched_at).getTime() < DUPLICATE_WINDOW_MS;
   if (!duplicate) {
     await sql`
@@ -87,7 +89,7 @@ export async function kioskPunch(deviceId: string, employeeNo: string, pin: stri
   }
   // In or out: odd number of punches in the last 20 hours means they are now clocked in.
   const [{ n }] = await sql<{ n: number }[]>`
-    select count(*)::int as n from punches where employee_id = ${e.id} and punched_at > now() - interval '20 hours'`;
+    select count(*)::int as n from punches where employee_id = ${e.id} and deleted_at is null and punched_at > now() - interval '20 hours'`;
   return { ok: true, name: e.name, direction: n % 2 === 1 ? "in" : "out", at: duplicate ? new Date(last.punched_at) : now, duplicate };
 }
 

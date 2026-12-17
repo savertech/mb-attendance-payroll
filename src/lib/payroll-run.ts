@@ -151,7 +151,7 @@ export async function computePeriod(period: PeriodRow): Promise<{ dayRows: DayRo
   const [punches, overrides, ot, holidays, advances, deductions, activeShifts, autoOn, holidayDecisions] = await Promise.all([
     ensurePunchCorrections().then(() => sql<{ employee_id: string; punched_at: Date; direction: string | null; work_date: string | null }[]>`
       select employee_id, punched_at, direction, work_date::text from punches
-      where employee_id = any(${ids}::uuid[]) and punched_at between ${new Date(from)} and ${new Date(to)}`),
+      where deleted_at is null and employee_id = any(${ids}::uuid[]) and punched_at between ${new Date(from)} and ${new Date(to)}`),
     sql<{ employee_id: string; work_date: string; shift_name: string | null; start_time: string | null; end_time: string | null; break_minutes: number | null; night_diff: boolean | null; night_diff_rate: string | null; half_day: boolean | null }[]>`
       select o.employee_id, o.work_date::text, s.name as shift_name, s.start_time::text, s.end_time::text, s.break_minutes, s.night_diff, s.night_diff_rate::text, s.half_day
       from schedule_overrides o left join shifts s on s.id = o.shift_id

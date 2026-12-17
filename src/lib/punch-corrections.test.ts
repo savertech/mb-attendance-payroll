@@ -44,6 +44,7 @@ describe("punch corrections", () => {
     expect(applyFix("prev", { direction: null, workDate: "2026-12-16" }, "2026-12-16", "2026-12-17")).toBeNull();
     expect(applyFix("next", { direction: null, workDate: "2026-12-16" }, "2026-12-16", "2026-12-17")).toEqual({ direction: null, workDate: "2026-12-17" });
     expect(applyFix("reset", { direction: "out", workDate: "2026-12-16" }, "2026-12-16", "2026-12-17")).toEqual({ direction: "out", workDate: null });
+    expect(applyFix("delete", { direction: "out", workDate: "2026-12-16" }, "2026-12-16", "2026-12-17")).toEqual({ direction: "out", workDate: "2026-12-16" });
     expect(applyFix("unmark", { direction: "in", workDate: null }, "2026-12-17", "2026-12-17")).toEqual({ direction: null, workDate: null });
   });
 });

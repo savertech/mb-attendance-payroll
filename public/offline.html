@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f6feb">
+<title>MB Attendance – offline</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f6f7f9; color: #16191d; }
+  @media (prefers-color-scheme: dark) { body { background: #0f1216; color: #e7eaee; } p { color: #9aa4af; } }
+  .box { text-align: center; padding: 24px; max-width: 360px; }
+  img { width: 72px; height: 72px; }
+  h1 { font-size: 20px; margin: 16px 0 8px; }
+  p { color: #5d6670; line-height: 1.5; margin: 0 0 20px; }
+  button { font: inherit; font-weight: 600; color: #fff; background: #1f6feb; border: 0; border-radius: 9px; padding: 10px 20px; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <img src="/icons/icon-192.png" alt="">
+    <h1>Can't reach MB Attendance</h1>
+    <p>Check that your phone has internet (or is on the store Wi-Fi) and that the attendance server is running, then try again.</p>
+    <button onclick="location.reload()">Try again</button>
+  </div>
+</body>
+</html>

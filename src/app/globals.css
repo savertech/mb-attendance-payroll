@@ -97,6 +97,7 @@ form.inline, span.inline { display: inline-flex; flex-wrap: wrap; align-items: c
 .payslip .cols > table { min-width: 0; table-layout: auto; }
 .payslip .cols td:first-child, .payslip .cols th:first-child { white-space: normal; overflow-wrap: anywhere; }
 .payslip .cols td.num, .payslip .cols th.num { white-space: nowrap; width: 1%; }
+.payslip tr.subtotal td { font-weight: 600; border-top: 2px solid var(--line); }
 .payslip tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
 .payslip .net { display: flex; justify-content: space-between; margin-top: 18px; padding: 14px; background: var(--chip); border-radius: 8px; font-size: 18px; }
 .payslip .sign { display: flex; gap: 40px; margin-top: 48px; }

@@ -49,7 +49,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
     return (
       <td className="num day-pay">
         <b>{peso(x.gross)}</b>
-        {part(x.halfDay ? "Basic (half day)" : "Basic", x.basic)}
+        {part(x.halfDay ? "Standard (half day)" : "Standard", x.basic)}
         {part("Late/UT", x.lateUt, true)}
         {part("Premium", x.premium)}
         {part("Holiday", x.holiday)}
@@ -84,6 +84,11 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
   const ndNote = !ndHours ? undefined
     : `${ndHours} hour${ndHours === 1 ? "" : "s"}${ndRates.size === 1 ? ` × ${peso(Number([...ndRates][0]))}` : ""} (whole hours from 10 PM to 6 AM)`;
 
+  // Earnings: Standard pay (days x rate) minus late/undertime = Basic pay; Basic pay plus overtime and other
+  // additions = Gross pay. With no additions, Basic pay is the Gross pay, so only the Gross pay line shows.
+  const basicPay = Math.round((n("basic_pay") - n("late_undertime_deduction")) * 100) / 100;
+  const hasExtras = [n("premium_pay"), n("holiday_pay"), n("overtime_pay"), n("night_diff_pay")].some(Boolean);
+
   return (
     <>
       <div className="no-print toolbar">
@@ -110,8 +115,11 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
           <table>
             <thead><tr><th>Earnings</th><th className="num">Amount</th></tr></thead>
             <tbody>
-              {line("Basic pay", n("basic_pay"), false, basicNote)}
+              {line("Standard pay", n("basic_pay"), false, basicNote)}
               {line("Late / undertime", n("late_undertime_deduction"), true, lateNote)}
+              {hasExtras && (
+                <tr className="subtotal"><td>Basic pay</td><td className="num">{peso(basicPay)}</td></tr>
+              )}
               {line("Rest day / holiday premium", n("premium_pay"))}
               {line("Holiday pay", n("holiday_pay"))}
               {line("Overtime pay", n("overtime_pay"))}

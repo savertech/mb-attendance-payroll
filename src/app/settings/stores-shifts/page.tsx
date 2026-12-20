@@ -227,12 +227,13 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <h2>Shifts</h2>
         <p className="muted">An end time earlier than the start time means the shift ends the next day (night shift).
           Stores = where the shift is used: the Schedule page only offers a store the shifts ticked for it.
-          A shift with no stores ticked is used at all stores. Press Save after changing the ticks.
-          Night differential is paid only on shifts with it ticked: the ₱/hour amount for each whole hour worked on that shift between
-          10 PM and 6 AM (under 60 minutes pays nothing, 90 minutes = 1 hour; overtime excluded). Unticked shifts get no night differential.</p>
+          A shift with no stores ticked is used at all stores. Press Save after changing the ticks.</p>
         {shifts.map((s) => shiftRow(s))}
         <h3>New shift</h3>
         {shiftRow()}
+        <p className="muted footnote">* Night differential counts work from <b>10:00 PM to 6:00 AM</b>. It only applies to shifts with
+          {" "}<b>Night differential</b> ticked above. Pay is that shift&apos;s ₱/hour times the whole night hours worked inside the shift.
+          Partial hours don&apos;t count (under 60 minutes pays nothing, 90 minutes = 1 hour), and overtime gets no night differential.</p>
         <h3>Half-day rule</h3>
         <form action={saveHalfDay} className="stack-sm">
           <p className="muted">Applies only to shifts with <b>Half-day rule</b> ticked above (tick it, then press that shift&apos;s Save).</p>

@@ -584,6 +584,22 @@ details.store-picker summary::-webkit-details-marker { display: none; }
 }
 /* Very narrow phones: the theme button and the brand show just their icons. */
 @media (max-width: 420px) { .top .theme-toggle .theme-label, .top .brand-name { display: none; } }
+/* Phones held sideways: wide but very short, so the whole top bar is one slim row that scrolls away with the page. */
+@media screen and (max-height: 500px) and (max-width: 1000px) {
+  .top { position: static; flex-wrap: nowrap; gap: 8px; padding: 5px 12px; min-height: 0; }
+  .top .brand-name, .top .live-clock-date, .top .theme-toggle .theme-label, .top .logout > a { display: none; }
+  .top .brand-mark { width: 28px; height: 28px; font-size: 11px; }
+  .top nav { order: 0; flex: 1 1 0; min-width: 0; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; margin: 0; padding: 0; }
+  .top nav::-webkit-scrollbar { display: none; }
+  .top nav a { flex: none; padding: 7px 9px; }
+  .top .live-clock { min-width: 0; margin-left: auto; }
+  .top .live-clock-time { font-size: 14px; }
+  .top .theme-toggle { padding: 6px 8px; font-size: 12px; }
+  .top .logout button.secondary { padding: 6px 10px; font-size: 13px; white-space: nowrap; }
+  main { padding: 12px; }
+  h1 { font-size: 20px; }
+  .page-head { margin: 0 0 12px; }
+}
 /* Installed app on iPhone/Android: keep clear of the notch and home bar. */
 @media (display-mode: standalone) {
   .top { padding-top: max(8px, env(safe-area-inset-top)); padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }

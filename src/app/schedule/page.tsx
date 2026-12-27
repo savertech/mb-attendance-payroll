@@ -11,6 +11,7 @@ import { addDays, isDate, mondayOf, weekDates } from "@/lib/week";
 import { manilaDate } from "@/lib/attendance";
 import { loadShiftStores, shiftAppliesTo } from "@/lib/shift-stores";
 import { PrintButton } from "../payroll/[id]/payslip/[employeeId]/print-button";
+import { ShiftOption, ShiftTimesProvider, ShiftTimesSwitch } from "./shift-times";
 
 export const dynamic = "force-dynamic";
 
@@ -191,6 +192,11 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
       </div>
 
       {emps.length === 0 ? <p className="notice">No active employees in this store.</p> : (
+        <ShiftTimesProvider key={`${store.id}_${monday}`}>
+        <div className="roster-options no-print">
+          <ShiftTimesSwitch />
+          <span className="muted">Turn off to show shift names only, for a screenshot to send to employees.</span>
+        </div>
         <form action={save}>
           <style>{colorCss}</style>
           <input type="hidden" name="store_id" value={store.id} /><input type="hidden" name="week" value={monday} />
@@ -220,7 +226,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
                           <select name={`c_${k}`} defaultValue={cur} aria-label={`${e.name} ${d}`} className="no-print"
                             style={{ "--default-bg": colorOf(defaultOff ? null : e.shift_id) } as CSSProperties}>
                             <option value="" style={{ backgroundColor: colorOf(defaultOff ? null : e.shift_id) }}>Default ({defaultOff ? "Day off" : shiftLabel(e.shift_id)})</option>
-                            {storeShifts.map((s) => <option key={s.id} value={s.id} style={{ backgroundColor: colorOf(s.id) }}>{s.name} {s.start_time}–{s.end_time}</option>)}
+                            {storeShifts.map((s) => <ShiftOption key={s.id} id={s.id} name={s.name} times={`${s.start_time}–${s.end_time}`} color={colorOf(s.id)} />)}
                             {cur && cur !== "off" && !storeShifts.some((s) => s.id === cur) && (
                               <option value={cur} style={{ backgroundColor: colorOf(cur) }}>{shiftLabel(cur)} (not set for this store)</option>
                             )}
@@ -248,6 +254,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
             <span className="muted">Highlighted cells differ from the employee&apos;s default. If payroll for these dates was already computed, recompute it.</span>
           </div>
         </form>
+        </ShiftTimesProvider>
       )}
     </>
   );

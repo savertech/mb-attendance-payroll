@@ -93,6 +93,14 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
   const basicPay = Math.round((n("basic_pay") - n("late_undertime_deduction")) * 100) / 100;
   const hasExtras = [n("premium_pay"), n("holiday_pay"), n("overtime_pay"), n("night_diff_pay")].some(Boolean);
 
+  // Name again above the time record table, so it can be checked without scrolling back up.
+  const recordTitle = (
+    <>
+      <h3>Time record · {i.period_start} to {i.period_end}</h3>
+      <div className="emp-name"><b>{i.name}</b> <span className="muted">{i.employee_no}</span></div>
+    </>
+  );
+
   return (
     <>
       <div className="no-print toolbar">
@@ -151,11 +159,9 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
         </div>
         <div className="net"><span>NET PAY</span><b>{peso(n("net_pay"))}</b></div>
         <section className="time-record">
-          {/* Name again here, so the time record can be checked without scrolling back up. */}
-          <div className="emp-name"><b>{i.name}</b> <span className="muted">{i.employee_no}</span></div>
-          <h3>Time record · {i.period_start} to {i.period_end}</h3>
-          {days.length === 0 ? <p className="muted">No time records for this cut-off. Recompute the payroll to fill them in.</p> : (
+          {days.length === 0 ? <>{recordTitle}<p className="muted">No time records for this cut-off. Recompute the payroll to fill them in.</p></> : (
             <ShiftColumn>
+            {recordTitle}
             <table>
               <thead>
                 <tr><th>Date</th><th>Status</th><th>Time in</th><th>Time out</th><th className="col-shift">Shift</th><th className="num">Late</th><th className="num">Undertime</th><th className="num">OT</th><th className="num">Gross pay</th></tr>

@@ -457,6 +457,10 @@ td.punches .punch { white-space: nowrap; }
 td.shift { white-space: normal; min-width: 110px; }
 td.shift .shift-name { font-weight: 600; }
 td.shift .shift-time { white-space: nowrap; }
+/* Payslip: "Show shift column" switch above the time record */
+.shift-switch { display: flex; margin: 0 0 8px; }
+.hide-shift .col-shift { display: none; }
+@media print { .payslip .time-record th, .payslip .time-record td { padding: 4px 5px; } }
 /* Phones: the printable time record scrolls sideways inside its card instead of spilling out; shift times may wrap */
 @media screen and (max-width: 700px) {
   .payslip .time-record { overflow-x: auto; }

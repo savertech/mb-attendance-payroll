@@ -6,7 +6,9 @@ import { ensurePayGroups } from "@/lib/pay-groups";
 import { peso } from "../../../../format";
 import type { DayPay } from "@/lib/payroll";
 import { PrintButton } from "./print-button";
-import { PunchTime } from "../../../time-record/day-rows";
+import { PunchTime, ShiftCell } from "../../../time-record/day-rows";
+import { loadDayShifts } from "@/lib/time-record";
+import { ShiftColumn } from "./shift-column";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +38,8 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
     from attendance_days
     where employee_id = ${employeeId} and work_date between ${i.period_start}::date and ${i.period_end}::date
     order by work_date`;
+  // The shift set in the Schedule (else the regular shift), the same as on Time Record.
+  const shiftOf = await loadDayShifts(employeeId, i.period_start, i.period_end);
   const sumDays = (k: "late_minutes" | "undertime_minutes" | "overtime_approved_minutes") => days.reduce((a, d) => a + (d.status === "incomplete" ? 0 : d[k]), 0); // an unpaid day with no time out deducts nothing
   const details = i.details as unknown as { otherDeductions?: { label: string; amount: number; remarks?: string }[]; days?: DayPay[]; halfDays?: number; lateRatePerMinute?: number; nightDiffHours?: number; undertimeRate?: { unit: "minute" | "hour"; amount: number } };
   // Per-day gross pay, saved when the payroll was computed. Older payrolls don't have it until recomputed.
@@ -149,9 +153,10 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
         <section className="time-record">
           <h3>Time record · {i.period_start} to {i.period_end}</h3>
           {days.length === 0 ? <p className="muted">No time records for this cut-off. Recompute the payroll to fill them in.</p> : (
+            <ShiftColumn>
             <table>
               <thead>
-                <tr><th>Date</th><th>Status</th><th>Time in</th><th>Time out</th><th className="num">Late</th><th className="num">Undertime</th><th className="num">OT</th><th className="num">Gross pay</th></tr>
+                <tr><th>Date</th><th>Status</th><th>Time in</th><th>Time out</th><th className="col-shift">Shift</th><th className="num">Late</th><th className="num">Undertime</th><th className="num">OT</th><th className="num">Gross pay</th></tr>
               </thead>
               <tbody>
                 {days.map((d) => {
@@ -163,6 +168,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
                     <td>{notPaid ? "Not paid" : d.status === "present" && d.half_day ? "Half day" : (STATUS[d.status] ?? d.status)}</td>
                     <td>{d.time_in ? <PunchTime at={new Date(d.time_in)} day={d.work_date} /> : "—"}</td>
                     <td>{d.time_out ? <PunchTime at={new Date(d.time_out)} day={d.work_date} /> : "—"}</td>
+                    <td className="shift col-shift"><ShiftCell shift={shiftOf(d.work_date)} dayOffLabel="Day off" /></td>
                     <td className="num">{d.late_minutes ? `${d.late_minutes}m` : "—"}</td>
                     <td className="num">{d.undertime_minutes ? `${d.undertime_minutes}m` : "—"}</td>
                     <td className="num">{hm(d.overtime_approved_minutes)}</td>
@@ -174,6 +180,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
               <tfoot>
                 <tr>
                   <td colSpan={4}>Total · {days.filter((d) => d.status === "present" || d.status === "incomplete").reduce((a, d) => a + (d.half_day ? 0.5 : 1), 0)} days worked</td>
+                  <td className="col-shift" />
                   <td className="num">{sumDays("late_minutes") ? `${sumDays("late_minutes")}m` : "—"}</td>
                   <td className="num">{sumDays("undertime_minutes") ? `${sumDays("undertime_minutes")}m` : "—"}</td>
                   <td className="num">{hm(sumDays("overtime_approved_minutes"))}</td>
@@ -181,6 +188,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
                 </tr>
               </tfoot>
             </table>
+            </ShiftColumn>
           )}
           {days.length > 0 && !dayPay && <p className="muted small-note no-print">Recompute this payroll to see the gross pay for each day.</p>}
         </section>

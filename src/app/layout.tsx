@@ -4,6 +4,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { currentAccount } from "@/lib/accounts";
 import { MENUS, menuHref, menusFor } from "@/lib/menu-access";
+import { INSTALL_SCRIPT } from "./install-prompt";
 import { LiveClock } from "./live-clock";
 import { MainNav } from "./main-nav";
 import { ServiceWorker } from "./service-worker";
@@ -40,6 +41,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: INSTALL_SCRIPT }} />
       </head>
       <body>
         <header className="top">

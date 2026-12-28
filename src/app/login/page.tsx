@@ -4,6 +4,7 @@ import { landingFor } from "@/lib/menu-access";
 import { login } from "@/lib/accounts";
 import { cookieOptions, createSession, SESSION_COOKIE } from "@/lib/session";
 import { isSecureRequest } from "@/lib/cookie-secure";
+import { InstallApp } from "./install-app";
 
 async function signIn(formData: FormData) {
   "use server";
@@ -26,6 +27,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <label>Password<input type="password" name="password" autoComplete="current-password" required /></label>
       {sp.error && <p className="error">{sp.error}</p>}
       <button type="submit">Sign in</button>
+      <InstallApp />
     </form>
   );
 }

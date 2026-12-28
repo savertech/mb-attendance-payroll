@@ -3,6 +3,7 @@ import { punchSourceLabel } from "@/lib/time-record";
 import { manilaDate } from "@/lib/attendance";
 import { fmtTime, time12 } from "../../format";
 import { addDays } from "@/lib/work-day";
+import { hm } from "@/lib/reports";
 import { correctPunch } from "./actions";
 
 export const fmtDay = (d: string) =>
@@ -67,16 +68,16 @@ function PunchFix({ punch, day, rights }: { punch: TimeRecordDay["punches"][numb
 }
 
 /**
- * One employee's days: Date, Punches, Count, First punch, Last punch, Shift. Used inline and on the printable page.
+ * One employee's days: Date, Punches, Count, First punch, Last punch, Hours, Shift, with the total hours below. Used inline and on the printable page.
  * With fix (the page's address and the account's rights) each punch gets a Fix menu to correct or delete it, and
  * deleted punches are listed struck through with Restore. Without it (printing), deleted punches are not shown.
  */
 export function TimeRecordTable({ days, className, fix }: { days: TimeRecordDay[]; className?: string; fix?: FixRights }) {
   return (
     <table className={className}>
-      <thead><tr><th>Date</th><th>Punches</th><th className="num">Count</th><th>First punch</th><th>Last punch</th><th>Shift</th></tr></thead>
+      <thead><tr><th>Date</th><th>Punches</th><th className="num">Count</th><th>First punch</th><th>Last punch</th><th className="num">Hours</th><th>Shift</th></tr></thead>
       <tbody>
-        {days.length === 0 && <tr><td colSpan={6} className="muted">No punches in these dates.</td></tr>}
+        {days.length === 0 && <tr><td colSpan={7} className="muted">No punches in these dates.</td></tr>}
         {days.map((r) => (
           <tr key={r.date}>
             <td>{fmtDay(r.date)}</td>
@@ -104,10 +105,14 @@ export function TimeRecordTable({ days, className, fix }: { days: TimeRecordDay[
             <td className="num">{r.punches.length}</td>
             <td>{r.firstPunch ? <PunchTime at={r.firstPunch} day={r.date} /> : <span className="muted">No time in</span>}</td>
             <td>{r.lastPunch ? <PunchTime at={r.lastPunch} day={r.date} /> : r.firstPunch ? <span className="one-punch">Only one punch</span> : <span className="muted">—</span>}</td>
+            <td className="num">{hm(r.regularMinutes)}</td>
             <td className="shift"><ShiftCell shift={r.shift} /></td>
           </tr>
         ))}
       </tbody>
+      {days.length > 0 && (
+        <tfoot><tr><td colSpan={5}>Total hours</td><td className="num">{hm(days.reduce((a, d) => a + d.regularMinutes, 0))}</td><td /></tr></tfoot>
+      )}
     </table>
   );
 }

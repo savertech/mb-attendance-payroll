@@ -3,7 +3,7 @@
 import { sql } from "./db";
 import { EMPLOYEE_PAY_GROUP, ensurePayGroups } from "./pay-groups";
 import { ensurePunchStore } from "./punch-store-column";
-import { dropRepeatPunches, manilaDate, manilaTime, pickInOut } from "./attendance";
+import { computeDay, dropRepeatPunches, manilaDate, manilaTime, pickInOut } from "./attendance";
 import { ensurePunchDirection, isPunchDirection, marksFrom, type PunchDirection } from "./punch-direction";
 import { daysFrom, ensurePunchCorrections } from "./punch-corrections";
 import { addDays, loadShiftOn, workDates } from "./work-day";
@@ -29,6 +29,8 @@ export type TimeRecordShift = { name: string | null; start: string; end: string 
 export type DeletedPunch = { id: string; at: Date; deletedBy: string | null };
 export type TimeRecordDay = {
   date: string; shift: TimeRecordShift; punches: TimeRecordPunch[]; repeats: number; firstPunch: Date | null; lastPunch: Date | null;
+  /** Paid regular minutes, computed like payroll: the shift less its break, late (after grace) and undertime. 0 with no shift or no time out. */
+  regularMinutes: number;
   deleted: DeletedPunch[];
 };
 export type TimeRecordEmployee = {
@@ -39,6 +41,7 @@ type PunchRow = {
   employee_id: string; name: string; employee_no: string; store: string; active: boolean; hired_on: string | null;
   punched_at: Date; source: string; method: string | null; device_store: string | null; direction: string | null;
   id: string; work_date: string | null; corrected_by: string | null; deleted_by: string | null; deleted: boolean;
+  grace_minutes: number; min_overtime_minutes: number;
 };
 
 /**
@@ -51,7 +54,8 @@ export async function loadTimeRecord(opts: { from: string; to: string; storeId?:
   const all = await sql<PunchRow[]>`
     select p.employee_id::text, e.first_name || ' ' || e.last_name as name, e.employee_no, s.name as store, e.active, e.hired_on::text,
            p.punched_at, p.source, p.method, ds.name as device_store, p.direction,
-           p.id::text, p.work_date::text, p.corrected_by, p.deleted_by, p.deleted_at is not null as deleted
+           p.id::text, p.work_date::text, p.corrected_by, p.deleted_by, p.deleted_at is not null as deleted,
+           s.grace_minutes, s.min_overtime_minutes
     from punches p
     join employees e on e.id = p.employee_id join stores s on s.id = e.store_id
     left join devices d on d.id = p.device_id left join stores ds on ds.id = coalesce(p.store_id, d.store_id)
@@ -111,6 +115,11 @@ export async function loadTimeRecord(opts: { from: string; to: string; storeId?:
       const shiftOn = shiftOnBy.get(e.id)!;
       const sh = shiftOn(date);
       const shift: TimeRecordShift = shiftOn.dayOff?.(date) ? { dayOff: true } : sh ? { name: sh.name ?? null, start: sh.start, end: sh.end } : null;
+      // Hours the way payroll counts them (payroll-run.ts): a punch moved to this day counts even outside the shift's window.
+      const moved = new Set(ps.filter((x) => x.work_date === date).map((x) => new Date(x.punched_at).getTime()));
+      const regularMinutes = sh && ps.length
+        ? computeDay(date, sh, ps.map((x) => new Date(x.punched_at)), { graceMinutes: ps[0].grace_minutes, minOvertimeMinutes: ps[0].min_overtime_minutes }, 0, marks, moved).regularMinutes
+        : 0;
       return {
         date,
         shift,
@@ -123,6 +132,7 @@ export async function loadTimeRecord(opts: { from: string; to: string; storeId?:
         repeats: ps.length - shown.length,
         firstPunch: timeIn,
         lastPunch: timeOut,
+        regularMinutes,
         deleted,
       };
     }),

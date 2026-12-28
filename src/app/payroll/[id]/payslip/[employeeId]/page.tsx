@@ -31,12 +31,12 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
     where i.period_id = ${id} and i.employee_id = ${employeeId}`;
   if (!i) notFound();
   await ensureHalfDay();
-  const days = await sql<{ work_date: string; status: string; half_day: boolean; time_in: Date | null; time_out: Date | null; regular_minutes: number; late_minutes: number; undertime_minutes: number; overtime_approved_minutes: number }[]>`
-    select work_date::text, status, half_day, time_in, time_out, regular_minutes, late_minutes, undertime_minutes, overtime_approved_minutes
+  const days = await sql<{ work_date: string; status: string; half_day: boolean; time_in: Date | null; time_out: Date | null; late_minutes: number; undertime_minutes: number; overtime_approved_minutes: number }[]>`
+    select work_date::text, status, half_day, time_in, time_out, late_minutes, undertime_minutes, overtime_approved_minutes
     from attendance_days
     where employee_id = ${employeeId} and work_date between ${i.period_start}::date and ${i.period_end}::date
     order by work_date`;
-  const sumDays = (k: "regular_minutes" | "late_minutes" | "undertime_minutes" | "overtime_approved_minutes") => days.reduce((a, d) => a + (d.status === "incomplete" ? 0 : d[k]), 0); // an unpaid day with no time out deducts nothing
+  const sumDays = (k: "late_minutes" | "undertime_minutes" | "overtime_approved_minutes") => days.reduce((a, d) => a + (d.status === "incomplete" ? 0 : d[k]), 0); // an unpaid day with no time out deducts nothing
   const details = i.details as unknown as { otherDeductions?: { label: string; amount: number; remarks?: string }[]; days?: DayPay[]; halfDays?: number; lateRatePerMinute?: number; nightDiffHours?: number; undertimeRate?: { unit: "minute" | "hour"; amount: number } };
   // Per-day gross pay, saved when the payroll was computed. Older payrolls don't have it until recomputed.
   const dayPay = details.days ? new Map(details.days.map((d) => [d.date, d])) : null;
@@ -151,7 +151,7 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
           {days.length === 0 ? <p className="muted">No time records for this cut-off. Recompute the payroll to fill them in.</p> : (
             <table>
               <thead>
-                <tr><th>Date</th><th>Status</th><th>Time in</th><th>Time out</th><th className="num">Hours</th><th className="num">Late</th><th className="num">Undertime</th><th className="num">OT</th><th className="num">Gross pay</th></tr>
+                <tr><th>Date</th><th>Status</th><th>Time in</th><th>Time out</th><th className="num">Late</th><th className="num">Undertime</th><th className="num">OT</th><th className="num">Gross pay</th></tr>
               </thead>
               <tbody>
                 {days.map((d) => {
@@ -163,7 +163,6 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
                     <td>{notPaid ? "Not paid" : d.status === "present" && d.half_day ? "Half day" : (STATUS[d.status] ?? d.status)}</td>
                     <td>{d.time_in ? <PunchTime at={new Date(d.time_in)} day={d.work_date} /> : "—"}</td>
                     <td>{d.time_out ? <PunchTime at={new Date(d.time_out)} day={d.work_date} /> : "—"}</td>
-                    <td className="num">{hm(d.regular_minutes)}</td>
                     <td className="num">{d.late_minutes ? `${d.late_minutes}m` : "—"}</td>
                     <td className="num">{d.undertime_minutes ? `${d.undertime_minutes}m` : "—"}</td>
                     <td className="num">{hm(d.overtime_approved_minutes)}</td>
@@ -175,7 +174,6 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
               <tfoot>
                 <tr>
                   <td colSpan={4}>Total · {days.filter((d) => d.status === "present" || d.status === "incomplete").reduce((a, d) => a + (d.half_day ? 0.5 : 1), 0)} days worked</td>
-                  <td className="num">{hm(sumDays("regular_minutes"))}</td>
                   <td className="num">{sumDays("late_minutes") ? `${sumDays("late_minutes")}m` : "—"}</td>
                   <td className="num">{sumDays("undertime_minutes") ? `${sumDays("undertime_minutes")}m` : "—"}</td>
                   <td className="num">{hm(sumDays("overtime_approved_minutes"))}</td>

@@ -19,5 +19,7 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
       { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
+    // The app itself: lets the sign-in page ask the phone whether it is already installed.
+    related_applications: [{ platform: "webapp", url: "/manifest.webmanifest" }],
   };
 }

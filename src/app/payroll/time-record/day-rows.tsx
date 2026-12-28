@@ -16,10 +16,10 @@ export function PunchTime({ at, day }: { at: Date; day: string }) {
   return <>{fmtTime(at)}{cal !== day && <span className="muted"> {shortDay(cal)}</span>}</>;
 }
 
-/** The day's shift: name and times ("Night 6:00 PM–4:00 AM"), "Rest day" or "No shift". */
-function ShiftCell({ shift }: { shift: TimeRecordShift }) {
+/** The day's shift: name and times ("Night 6:00 PM–4:00 AM"), "Rest day" (or dayOffLabel) or "No shift". */
+export function ShiftCell({ shift, dayOffLabel = "Rest day" }: { shift: TimeRecordShift; dayOffLabel?: string }) {
   if (!shift) return <span className="muted">No shift</span>;
-  if ("dayOff" in shift) return <span className="muted">Rest day</span>;
+  if ("dayOff" in shift) return <span className="muted">{dayOffLabel}</span>;
   return <>{shift.name && <b className="shift-name">{shift.name} </b>}<span className="shift-time">{time12(shift.start)}–{time12(shift.end)}</span></>;
 }
 

@@ -6,7 +6,7 @@ import { ensurePunchStore } from "./punch-store-column";
 import { computeDay, dropRepeatPunches, manilaDate, manilaTime, pickInOut } from "./attendance";
 import { ensurePunchDirection, isPunchDirection, marksFrom, type PunchDirection } from "./punch-direction";
 import { daysFrom, ensurePunchCorrections } from "./punch-corrections";
-import { addDays, loadShiftOn, workDates } from "./work-day";
+import { addDays, loadShiftOn, workDates, type ShiftOn } from "./work-day";
 
 export const TIME_RECORD_MAX_DAYS = 62;
 const PUNCH_SOURCE: Record<string, string> = { kiosk: "kiosk", manual: "added by staff" };
@@ -36,6 +36,23 @@ export type TimeRecordDay = {
 export type TimeRecordEmployee = {
   id: string; name: string; employeeNo: string; store: string; active: boolean; hiredOn: string | null; days: TimeRecordDay[];
 };
+
+const shiftFor = (shiftOn: ShiftOn, date: string): TimeRecordShift => {
+  if (shiftOn.dayOff?.(date)) return { dayOff: true };
+  const sh = shiftOn(date);
+  return sh ? { name: sh.name ?? null, start: sh.start, end: sh.end } : null;
+};
+
+/** One employee's shift per date between from and to, days without punches included (the payslip's Shift column). */
+export async function loadDayShifts(employeeId: string, from: string, to: string): Promise<(date: string) => TimeRecordShift> {
+  await ensurePunchCorrections(); // also makes sure punches.direction exists
+  const punches = await sql<{ punched_at: Date; direction: string | null }[]>`
+    select punched_at, direction from punches
+    where employee_id = ${employeeId}::uuid and deleted_at is null
+      and punched_at >= ${manilaTime(from, "00:00", -1)} and punched_at < ${manilaTime(to, "00:00", 2)}`;
+  const shiftOn = (await loadShiftOn([employeeId], from, to, () => punches.map((p) => new Date(p.punched_at)), () => marksFrom(punches)))(employeeId);
+  return (date) => shiftFor(shiftOn, date);
+}
 
 type PunchRow = {
   employee_id: string; name: string; employee_no: string; store: string; active: boolean; hired_on: string | null;
@@ -114,7 +131,7 @@ export async function loadTimeRecord(opts: { from: string; to: string; storeId?:
       const { timeIn, timeOut } = pickInOut(shown.map((x) => new Date(x.punched_at)), marks);
       const shiftOn = shiftOnBy.get(e.id)!;
       const sh = shiftOn(date);
-      const shift: TimeRecordShift = shiftOn.dayOff?.(date) ? { dayOff: true } : sh ? { name: sh.name ?? null, start: sh.start, end: sh.end } : null;
+      const shift = shiftFor(shiftOn, date);
       // Hours the way payroll counts them (payroll-run.ts): a punch moved to this day counts even outside the shift's window.
       const moved = new Set(ps.filter((x) => x.work_date === date).map((x) => new Date(x.punched_at).getTime()));
       const regularMinutes = sh && ps.length

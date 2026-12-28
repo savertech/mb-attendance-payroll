@@ -103,9 +103,9 @@ form.inline, span.inline { display: inline-flex; flex-wrap: wrap; align-items: c
 .payslip .sign { display: flex; gap: 40px; margin-top: 48px; }
 .payslip .sign div { flex: 1; border-top: 1px solid var(--text); padding-top: 4px; font-size: 12px; color: var(--muted); }
 .payslip .time-record { margin-top: 22px; }
-.payslip .time-record .emp-name { font-size: 17px; margin: 0 0 2px; }
+.payslip .time-record .emp-name { font-size: 17px; margin: 0 0 6px; }
 .payslip .time-record .emp-name .muted { font-size: 13px; }
-.payslip .time-record h3 { font-size: 14px; margin: 0 0 6px; }
+.payslip .time-record h3 { font-size: 14px; margin: 0 0 2px; }
 .payslip .time-record table { width: 100%; font-size: 12px; }
 .payslip .time-record th, .payslip .time-record td { padding: 4px 8px; }
 .payslip .time-record tr.tr-day_off td, .payslip .time-record tr.tr-absent td { color: var(--muted); }

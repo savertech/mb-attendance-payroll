@@ -11,7 +11,7 @@ import { addDays, isDate, mondayOf, weekDates } from "@/lib/week";
 import { manilaDate } from "@/lib/attendance";
 import { loadShiftStores, shiftAppliesTo } from "@/lib/shift-stores";
 import { PrintButton } from "../payroll/[id]/payslip/[employeeId]/print-button";
-import { ShiftOption, ShiftTimesProvider, ShiftTimesSwitch } from "./shift-times";
+import { ShiftLegend, ShiftOption, ShiftTimesProvider, ShiftTimesSwitch } from "./shift-times";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +19,8 @@ const uuid = /^[0-9a-f-]{36}$/i;
 // Light pastel backgrounds, one per shift; dark text stays easy to read on all of them.
 const SHIFT_COLORS = ["#dbeafe", "#fde2c4", "#e9d5ff", "#d1fae5", "#fce7f3", "#fef9c3", "#cffafe", "#e0e7ff", "#ffe4e6", "#ecfccb"];
 const DAY_OFF_COLOR = "#eceff3";
+/** A CSS string literal; everything but plain letters, digits and spaces is escaped, so any shift name is safe. */
+const cssString = (text: string) => `"${text.replace(/[^a-z0-9 ]/giu, (c) => `\\${c.codePointAt(0)!.toString(16)} `)}"`;
 const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 async function allowedStore(storeId: string, week: string, fd: FormData) {
@@ -142,6 +144,10 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
     ...shifts.map((s) => `.roster select:has(option[value="${s.id}"]:checked){background-color:${colorOf(s.id)}}`),
     `.roster select:has(option[value="off"]:checked){background-color:${DAY_OFF_COLOR}}`,
     `.roster select:has(option[value=""]:checked){background-color:var(--default-bg)}`,
+    // Phones held sideways show only the short name over each drop-down (see .roster td.cell::after in globals.css).
+    ...shifts.map((s) => `.roster td.cell:has(option[value="${s.id}"]:checked){--short:${cssString(s.name)}}`),
+    `.roster td.cell:has(option[value="off"]:checked){--short:"Off"}`,
+    `.roster td.cell:has(option[value=""]:checked){--short:attr(data-default)}`,
   ].join("\n");
 
   // Effective schedule for counts and colouring.
@@ -162,6 +168,10 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
     const x = new Date(`${d}T00:00:00Z`);
     return `${DAY[x.getUTCDay()]} ${x.toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "UTC" })}`;
   };
+  // Times for the legend: every shift this store can pick, plus any other shift already on this week's roster.
+  const legend = shifts
+    .filter((s) => storeShifts.includes(s) || counts.some((c) => c.has(s.id)))
+    .map((s) => ({ id: s.id, name: s.name, times: `${s.start_time}–${s.end_time}`, color: colorOf(s.id) }));
   const q = (week: string) => `/schedule?store=${store.id}&week=${week}`;
 
   return (
@@ -207,7 +217,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
                   <th>Employee</th>
                   {dates.map((d) => {
                     const h = holidays.find((x) => x.holiday_date === d);
-                    return <th key={d} className={d === today ? "today" : ""}>{fmt(d)}{h && <div className="holiday" title={h.name}>{h.name}</div>}</th>;
+                    return <th key={d} className={d === today ? "today" : ""}>{fmt(d).split(" ").map((part, i) => <span key={i} className={i === 1 ? "month" : undefined}>{i ? ` ${part}` : part}</span>)}{h && <div className="holiday" title={h.name}>{h.name}</div>}</th>;
                   })}
                 </tr>
               </thead>
@@ -221,7 +231,8 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
                       const eff = effective(e, d);
                       const defaultOff = e.rest_days.includes(new Date(`${d}T00:00:00Z`).getUTCDay()) || !e.shift_id;
                       return (
-                        <td key={d} className={`cell ${eff ? "work" : "off"} ${cur ? "changed" : ""}`}>
+                        <td key={d} className={`cell ${eff ? "work" : "off"} ${cur ? "changed" : ""}`}
+                          data-default={defaultOff ? "Off" : shiftLabel(e.shift_id)} data-saved={shiftLabel(cur && cur !== "off" ? cur : null)}>
                           <input type="hidden" name={`p_${k}`} value={cur} />
                           <select name={`c_${k}`} defaultValue={cur} aria-label={`${e.name} ${d}`} className="no-print"
                             style={{ "--default-bg": colorOf(defaultOff ? null : e.shift_id) } as CSSProperties}>
@@ -249,6 +260,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
               </tfoot>
             </table>
           </div>
+          <ShiftLegend shifts={legend} />
           <div className="toolbar no-print" style={{ marginTop: 12 }}>
             <button type="submit">Save schedule</button>
             <span className="muted">Highlighted cells differ from the employee&apos;s default. If payroll for these dates was already computed, recompute it.</span>

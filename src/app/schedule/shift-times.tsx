@@ -27,3 +27,14 @@ export function ShiftOption({ id, name, times, color }: { id: string; name: stri
   const { shown } = useContext(TimesContext);
   return <option value={id} style={{ backgroundColor: color }}>{shown ? `${name} ${times}` : name}</option>;
 }
+
+/** Shift times listed under the roster on phones held sideways, where each box shows only the shift name. */
+export function ShiftLegend({ shifts }: { shifts: { id: string; name: string; times: string; color: string }[] }) {
+  const { shown } = useContext(TimesContext);
+  if (!shown) return null;
+  return (
+    <div className="roster-legend no-print">
+      {shifts.map((s) => <span key={s.id}><span className="shift-dot" style={{ backgroundColor: s.color }} />{s.name} {s.times}</span>)}
+    </div>
+  );
+}

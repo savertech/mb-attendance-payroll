@@ -151,13 +151,14 @@ h3 { font-size: 14px; margin: 8px 0 0; }
 .roster th, .roster td { vertical-align: top; }
 .roster select { font-size: 12px; padding: 3px; max-width: 128px; color: #1f2937; }
 .roster select option { color: #1f2937; }
-.roster .shift-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; border: 1px solid rgba(0,0,0,.15); vertical-align: middle; }
+.roster .shift-dot, .roster-legend .shift-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; border: 1px solid rgba(0,0,0,.15); vertical-align: middle; }
 .roster th, .roster td { padding: 8px 6px; }
 .roster td.cell.off { background: var(--chip); }
 .roster td.cell.changed { box-shadow: inset 3px 0 0 var(--accent); }
 .roster th.today { color: var(--accent); }
 .roster .holiday { font-size: 11px; font-weight: 400; color: var(--warn); max-width: 140px; white-space: normal; }
 .roster tfoot td { font-size: 12px; color: var(--muted); }
+.roster-legend { display: none; }
 .roster-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 10px; }
 label.switch { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer; }
 .switch input { appearance: none; position: relative; width: 40px; height: 22px; margin: 0; padding: 0; flex: none; border: 0; border-radius: 11px; background: #8b949e; cursor: pointer; transition: background .15s; }
@@ -599,6 +600,24 @@ details.store-picker summary::-webkit-details-marker { display: none; }
   main { padding: 12px; }
   h1 { font-size: 20px; }
   .page-head { margin: 0 0 12px; }
+}
+/* Schedule on a phone held sideways: all 7 days fit. Each box shows only the shift name, drawn over the real
+   drop-down (its own text is see-through), so tapping still opens the list with full times. Times are in the legend. */
+@media screen and (max-height: 500px) and (min-width: 560px) and (max-width: 1000px) {
+  .roster { table-layout: fixed; width: 100%; }
+  .roster th, .roster td { padding: 5px 3px; overflow-wrap: anywhere; }
+  .roster th { font-size: 11px; letter-spacing: 0; }
+  .roster th .month { display: none; }
+  .roster th:first-child, .roster td:first-child { width: 14.5%; padding-left: 8px; font-size: 13px; line-height: 1.25; white-space: normal; }
+  .roster th:first-child { font-size: 11px; }
+  .roster td:first-child .muted { font-size: 11px; }
+  .roster .holiday { font-size: 10px; line-height: 1.2; letter-spacing: 0; text-transform: none; overflow-wrap: break-word; }
+  .roster td.cell { position: relative; padding-left: 5px; }
+  .roster td.cell select { appearance: none; display: block; width: 100%; max-width: none; height: 30px; padding: 0; color: transparent; }
+  .roster td.cell::after { content: var(--short, attr(data-saved)); position: absolute; top: 5px; left: 5px; right: 3px; padding: 0 4px; font-size: 12px; line-height: 30px; text-align: center; color: #1f2937; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+  .roster tfoot td { font-size: 11px; white-space: normal; }
+  .roster tfoot .shift-dot { width: 7px; height: 7px; margin-right: 3px; }
+  .roster-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 12px; color: var(--muted); }
 }
 /* Installed app on iPhone/Android: keep clear of the notch and home bar. */
 @media (display-mode: standalone) {

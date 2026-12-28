@@ -151,6 +151,8 @@ export default async function Payslip({ params }: { params: Promise<{ id: string
         </div>
         <div className="net"><span>NET PAY</span><b>{peso(n("net_pay"))}</b></div>
         <section className="time-record">
+          {/* Name again here, so the time record can be checked without scrolling back up. */}
+          <div className="emp-name"><b>{i.name}</b> <span className="muted">{i.employee_no}</span></div>
           <h3>Time record · {i.period_start} to {i.period_end}</h3>
           {days.length === 0 ? <p className="muted">No time records for this cut-off. Recompute the payroll to fill them in.</p> : (
             <ShiftColumn>

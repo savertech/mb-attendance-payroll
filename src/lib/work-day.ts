@@ -3,6 +3,7 @@
 import { sql } from "./db";
 import { dropRepeatPunches, manilaDate, REPEAT_PUNCH_MINUTES, matchShift, shiftBounds, type PunchMarks, type Shift } from "./attendance";
 import { autoMatchCandidates } from "./attendance-settings";
+import { halfDayOf, loadHalfDayRule } from "./half-day";
 import type { PunchDays } from "./punch-corrections";
 import { dayOfWeek } from "./periods";
 
@@ -115,12 +116,13 @@ export async function loadShiftOn(
   punchesOf: (employeeId: string) => Date[] = () => [], marksOf: (employeeId: string) => PunchMarks | undefined = () => undefined,
 ): Promise<(employeeId: string) => ShiftOn> {
   if (employeeIds.length === 0) return () => Object.assign(() => null, { dayOff: () => false });
+  const halfDayRule = await loadHalfDayRule(); // also makes sure shifts.half_day exists
   const [emps, overrides, candidates] = await Promise.all([
-    sql<{ id: string; rest_days: number[]; shift_name: string | null; start_time: string | null; end_time: string | null; break_minutes: number | null }[]>`
-      select e.id::text, e.rest_days, s.name as shift_name, s.start_time::text, s.end_time::text, s.break_minutes
+    sql<{ id: string; rest_days: number[]; shift_name: string | null; start_time: string | null; end_time: string | null; break_minutes: number | null; half_day: boolean | null }[]>`
+      select e.id::text, e.rest_days, s.name as shift_name, s.start_time::text, s.end_time::text, s.break_minutes, s.half_day
       from employees e left join shifts s on s.id = e.shift_id where e.id = any(${employeeIds}::uuid[])`,
-    sql<{ employee_id: string; work_date: string; shift_name: string | null; start_time: string | null; end_time: string | null; break_minutes: number | null }[]>`
-      select o.employee_id::text, o.work_date::text, s.name as shift_name, s.start_time::text, s.end_time::text, s.break_minutes
+    sql<{ employee_id: string; work_date: string; shift_name: string | null; start_time: string | null; end_time: string | null; break_minutes: number | null; half_day: boolean | null }[]>`
+      select o.employee_id::text, o.work_date::text, s.name as shift_name, s.start_time::text, s.end_time::text, s.break_minutes, s.half_day
       from schedule_overrides o left join shifts s on s.id = o.shift_id
       where o.employee_id = any(${employeeIds}::uuid[]) and o.work_date between ${from}::date and ${to}::date`,
     autoMatchCandidates(),
@@ -143,7 +145,8 @@ export async function loadShiftOn(
         const ov = ovBy.get(`${employeeId}|${date}`);
         const src = ov?.start_time ? ov : e;
         if (src.start_time && src.end_time) {
-          shift = { start: hhmm(src.start_time), end: hhmm(src.end_time), breakMinutes: src.break_minutes ?? 60, name: src.shift_name ?? undefined };
+          shift = { start: hhmm(src.start_time), end: hhmm(src.end_time), breakMinutes: src.break_minutes ?? 60, name: src.shift_name ?? undefined,
+            halfDay: halfDayOf(src.half_day, halfDayRule) };
           if (!dayOff(date) && candidates.length) shift = matchShift(date, shift, candidates, punchesOf(employeeId), marksOf(employeeId)).shift;
         }
       }

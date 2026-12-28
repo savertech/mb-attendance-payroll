@@ -62,7 +62,7 @@ export default async function TimeRecordPrint({ params, searchParams }: {
         </section>
         <p className="muted small-note">
           {days.length} {days.length === 1 ? "day" : "days"} with punches, {punches} {punches === 1 ? "punch" : "punches"}.
-          Repeat taps 3 minutes or less apart are not shown. Payroll uses the first punch as time in and the last as time out. A shift that crosses midnight is listed on the date it starts. Shift is the one payroll uses: the Schedule, else the employee's regular shift.
+          Repeat taps 3 minutes or less apart are not shown. Payroll uses the first punch as time in and the last as time out. A shift that crosses midnight is listed on the date it starts. Shift is the one payroll uses: the Schedule, else the employee's regular shift. Hours are the paid hours of that shift, less its break, late and undertime; overtime is not included.
         </p>
       </article>
     </>

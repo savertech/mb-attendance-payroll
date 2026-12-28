@@ -83,6 +83,16 @@ export const TAX_SEMI_MONTHLY_2023: TaxBracket[] = [
   { over: 333333, fixed: 91770.7, rate: 0.35 },
 ];
 
+// Weekly withholding tax table (TRAIN, 2023 onward), for weekly pay groups.
+export const TAX_WEEKLY_2023: TaxBracket[] = [
+  { over: 0, fixed: 0, rate: 0 },
+  { over: 4808, fixed: 0, rate: 0.15 },
+  { over: 7692, fixed: 432.6, rate: 0.2 },
+  { over: 15385, fixed: 1971.2, rate: 0.25 },
+  { over: 38462, fixed: 7740.45, rate: 0.3 },
+  { over: 153846, fixed: 42355.65, rate: 0.35 },
+];
+
 export function withholdingTax(taxable: number, table: TaxBracket[] = TAX_SEMI_MONTHLY_2023): number {
   if (taxable <= 0) return 0;
   let b = table[0];
